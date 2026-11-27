@@ -123,6 +123,8 @@ class WatchPhasesUseCase(BaseUseCase[WatchPhasesInputDTO, WatchPhasesOutputDTO])
         readings, changes = self._readings(state, at)
         measured, read_at = self._currents(loads.meter)
         estimate = self._estimate(state, readings, measured, at)
+        if estimate is not None:
+            self._book.note_estimate(estimate)
         phases, steps = self._watch(state, measured, estimate, read_at, at, input_dto.now)
         learning = follow_learning(state.learning, changes, phases.samples, at)
         learned = self._learned(loads, learning.learned, input_dto.now)

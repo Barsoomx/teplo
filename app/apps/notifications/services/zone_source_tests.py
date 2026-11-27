@@ -17,6 +17,7 @@ from apps.house.factories import RoomFactory
 from apps.notifications.domain.alerts import ZoneHeating
 from apps.notifications.services.zone_source import ZoneHeatingSource
 from apps.notifications.stubs import HeldZonesStub
+from apps.tariffs.repositories.tariff_schedule import TariffScheduleRepository
 
 pytestmark = pytest.mark.django_db
 
@@ -53,6 +54,7 @@ def _source(held: frozenset[str] = frozenset(), *, dry_run: bool = False) -> Zon
             gates=ClimateSettingsRepository(),
             book=ControlBook(),
             occupancy=OccupancyStoreStub(occupancy={}),
+            peaks=TariffScheduleRepository(),
         ),
         store=store,
         held=HeldZonesStub(zones=held),

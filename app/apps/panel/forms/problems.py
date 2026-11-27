@@ -22,6 +22,11 @@ PROBLEM_MESSAGES = {
     'off_grid': OFF_GRID,
     'not_after_start': gettext_lazy('The window must end after it starts, on the same day'),
     'overlap': gettext_lazy('Comfort windows of a day must not overlap'),
+    'note_too_long': gettext_lazy('The note is too long'),
+    'in_future': gettext_lazy('The readings cannot be taken in the future'),
+    'reading_taken': gettext_lazy('Readings of this moment are already entered'),
+    'below_previous_reading': gettext_lazy('Below the readings before it: the meter only counts up'),
+    'above_next_reading': gettext_lazy('Above the readings after it: the meter only counts up'),
 }
 UNKNOWN_PROBLEM = gettext_lazy('Not saved: check the values')
 NOT_SAVED = gettext_lazy('Not saved: the database did not take the change. Try again')

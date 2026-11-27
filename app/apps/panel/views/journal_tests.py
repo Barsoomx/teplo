@@ -934,3 +934,65 @@ def test_journal_words_presence_sources_occupancy_and_what_occupancy_would_do(
         'с датчиком' in content,
         m_presence_timeline_use_case.init.call_count,
     ) == ([True] * 7, False, False, 1)
+
+
+TARIFF_ENTRIES: tuple[tuple[str, str, dict[str, object]], ...] = (
+    ('peak_floor_hold_started', '', {'until': '2026-10-29T07:00:00Z', 'live': True, 'zones': ['kitchen']}),
+    ('peak_floor_hold_ended', '', {'live': True}),
+    ('peak_floor_hold_started', '', {'until': '2026-10-29T07:00:00Z', 'live': False, 'zones': ['kitchen']}),
+    ('peak_floor_hold_ended', '', {'live': False}),
+    (
+        'meter_reading_recorded',
+        'meter_reading',
+        {'taken_at': '2026-11-18T16:59:00Z', 't1_kwh': '58176.154', 't2_kwh': '25169.259', 'note': 'Нартис-300'},
+    ),
+)
+
+
+@pytest.fixture
+def m_tariff_timeline_use_case() -> Iterator[MagicMock]:
+    with mock.patch('apps.panel.views.journal.GetJournalTimelineUseCase') as use_case:
+        use_case.init.return_value.execute.return_value = GetJournalTimelineOutputDTO(
+            days=(
+                TimelineDay(
+                    day=date(2026, 10, 29),
+                    entries=tuple(
+                        TimelineEntry(
+                            kind=kind,
+                            subject=subject,
+                            subject_name=subject,
+                            device_kind=None,
+                            payload=payload,
+                            created_at=MORNING - timedelta(minutes=minutes),
+                        )
+                        for minutes, (kind, subject, payload) in enumerate(TARIFF_ENTRIES)
+                    ),
+                ),
+            ),
+        )
+        yield use_case
+
+
+def test_journal_words_the_peak_floors_wait_out_and_the_meter_readings(
+    f_russian_client: Client,
+    m_tariff_timeline_use_case: MagicMock,
+) -> None:
+    response = f_russian_client.get('/journal/')
+
+    content = response.content.decode()
+    assert (
+        [
+            text in content
+            for text in (
+                'Полы ждут конца пика Т1 до 10:00',
+                'Пик Т1 кончился, полы снова греют',
+                'Полы ждали бы конца пика Т1 до 10:00',
+                'Пик Т1 кончился<',
+                'Показания счётчика на 18 ноября 19:59: Т1 58\xa0176,154 кВт·ч, Т2 25\xa0169,259 кВт·ч',
+                'Нартис-300',
+            )
+        ],
+        content.count('Наблюдение: полы греют как обычно'),
+        'неизвестное событие' in content.lower(),
+        m_tariff_timeline_use_case.init.call_count,
+    ) == ([True] * 6, 2, False, 1)

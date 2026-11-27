@@ -9,6 +9,7 @@ from apps.climate.domain.air_policy import resolve_control_path
 from apps.climate.domain.backup_heat import apply_backup_heat
 from apps.climate.domain.drive import PendingKind, PendingWrite, pending_write
 from apps.climate.domain.modes import ControlPath
+from apps.climate.domain.peak_hold import peak_held_target
 from apps.climate.domain.ports import LoadGate, ZoneStore
 from apps.climate.domain.room_status import RoomStatus, ZoneStatus
 from apps.climate.domain.zone import ZoneSettings
@@ -120,7 +121,9 @@ class RoomStatusReader:
         if status.air_path:
             return status
 
-        target = decide_floor_mode(zone, intent.forced, now, clock_trusted=clock_trusted).target
+        target = peak_held_target(
+            zone, decide_floor_mode(zone, intent.forced, now, clock_trusted=clock_trusted).target, intent.peak
+        )
         if intent.backup:
             target = apply_backup_heat(target, zone.setpoints)
         return replace(

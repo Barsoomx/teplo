@@ -50,6 +50,7 @@ class ClimateConfigRecord:
     id: int | None
     config: ClimateConfig
     manual_hold_live: bool = False
+    peak_floor_hold_live: bool = False
 
 
 def hundredths(value: Decimal) -> Decimal:

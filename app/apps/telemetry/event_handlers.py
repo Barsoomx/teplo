@@ -11,6 +11,8 @@ from apps.climate.domain.events import (
     GuestsSet,
     OccupancyDryRun,
     OptimalStartDryRun,
+    PeakFloorHoldEnded,
+    PeakFloorHoldStarted,
     RoomOverridden,
     RoomOverrideCleared,
     SourceCommandFailed,
@@ -142,6 +144,16 @@ def journal_backup_heat_dry_run(event: BackupHeatDryRun) -> None:
         payload=_payload(event),
         created_at=event.occurred_at,
     )
+
+
+@domain_event_handler(PeakFloorHoldStarted)
+def journal_peak_floor_hold_started(event: PeakFloorHoldStarted) -> None:
+    _journal('peak_floor_hold_started', '', event)
+
+
+@domain_event_handler(PeakFloorHoldEnded)
+def journal_peak_floor_hold_ended(event: PeakFloorHoldEnded) -> None:
+    _journal('peak_floor_hold_ended', '', event)
 
 
 @domain_event_handler(GuestsSet)

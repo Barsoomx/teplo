@@ -1,0 +1,12 @@
+# Russian translation of the power pages of the teplo admin.
+msgid ""
+msgstr ""
+"Project-Id-Version: teplo\n"
+"Language: ru\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=4; plural=(n%10==1 && n%100!=11 ? 0 : n%10>=2 && n%10<=4 && (n%100<12 || n%100>14) ? 1 : n%10==0 || (n%10>=5 && n%10<=9) || (n%100>=11 && n%100<=14)? 2 : 3);\n"
+
+msgid "The voltage the energy meter counts every minute of current at, as the clamps measure current only; the days it has rolled up are counted again with a new voltage"
+msgstr "Напряжение, при котором счёт электричества переводит ток каждой минуты в энергию: клещи меряют только ток; уже подсчитанные дни пересчитываются с новым напряжением"

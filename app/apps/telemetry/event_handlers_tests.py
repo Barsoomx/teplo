@@ -16,6 +16,8 @@ from apps.climate.domain.events import (
     GuestsSet,
     OccupancyDryRun,
     OptimalStartDryRun,
+    PeakFloorHoldEnded,
+    PeakFloorHoldStarted,
     RoomOverridden,
     RoomOverrideCleared,
     SourceCommandFailed,
@@ -79,6 +81,8 @@ from apps.telemetry.event_handlers import (
     journal_load_shed_overridden,
     journal_occupancy_dry_run,
     journal_optimal_start_dry_run,
+    journal_peak_floor_hold_ended,
+    journal_peak_floor_hold_started,
     journal_phase_calm,
     journal_phase_overload,
     journal_room_occupancy_changed,
@@ -996,6 +1000,42 @@ def test_fireplace_and_learning_entries_are_journaled_with_their_subjects(
     ids=['room_occupancy_changed', 'occupancy_dry_run'],
 )
 def test_occupancy_entries_are_journaled_with_their_room_or_source_as_the_subject(
+    handler: Callable[..., None],
+    event: DomainEvent,
+    expected: tuple[str, str, object, datetime],
+) -> None:
+    handler(event)
+
+    assert _entry() == expected
+
+
+@pytest.mark.parametrize(
+    ('handler', 'event', 'expected'),
+    [
+        (
+            journal_peak_floor_hold_started,
+            PeakFloorHoldStarted(
+                until=NOW + timedelta(hours=4),
+                live=True,
+                zones=('hallway', 'kitchen'),
+                occurred_at=NOW,
+            ),
+            (
+                'peak_floor_hold_started',
+                '',
+                {'until': '2026-10-29T10:00:00Z', 'live': True, 'zones': ['hallway', 'kitchen']},
+                NOW,
+            ),
+        ),
+        (
+            journal_peak_floor_hold_ended,
+            PeakFloorHoldEnded(live=False, occurred_at=NOW),
+            ('peak_floor_hold_ended', '', {'live': False}, NOW),
+        ),
+    ],
+    ids=['started', 'ended'],
+)
+def test_peak_floor_hold_is_journaled_for_the_house(
     handler: Callable[..., None],
     event: DomainEvent,
     expected: tuple[str, str, object, datetime],

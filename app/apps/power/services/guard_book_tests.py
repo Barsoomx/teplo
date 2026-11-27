@@ -6,6 +6,7 @@ from decimal import Decimal
 import pytest
 
 from apps.power.domain.control import LoadControl, PhaseThresholds
+from apps.power.domain.estimate import EstimateMean, PhaseEstimate
 from apps.power.domain.guard import GuardLoads, GuardState, ShedState
 from apps.power.domain.headroom import PhaseOverrun
 from apps.power.domain.live_start import PENDING_START_LIMIT
@@ -313,3 +314,20 @@ def test_a_source_still_waiting_begins_no_new_episode_after_the_zones_asked(
     began = f_book_with_a_waiting_zone_and_source.note_waiting(SOURCE_LOADS, frozenset({'convector-office'}))
 
     assert began == frozenset()
+
+
+@pytest.fixture
+def f_book_with_estimates() -> GuardBook:
+    book = GuardBook()
+    for amps in ('8.0', '8.5', '9.2'):
+        book.note_estimate(PhaseEstimate(phase=LoadPhase.L2, amps=Decimal(amps), parts=()))
+    return book
+
+
+def test_book_gives_the_mean_estimate_since_it_was_last_taken(f_book_with_estimates: GuardBook) -> None:
+    first = f_book_with_estimates.capture_estimates()
+
+    assert (first, f_book_with_estimates.capture_estimates()) == (
+        (EstimateMean(phase=LoadPhase.L2, amps=Decimal('8.57')),),
+        (),
+    )

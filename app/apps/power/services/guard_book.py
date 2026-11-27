@@ -2,9 +2,11 @@ import threading
 from collections.abc import Mapping, Sequence
 
 from apps.power.domain.control import PhaseThresholds
+from apps.power.domain.estimate import EstimateMean, EstimateTally, PhaseEstimate
 from apps.power.domain.guard import GuardState
 from apps.power.domain.live_start import LiveStart
 from apps.power.domain.load_status import LoadStatus
+from apps.power.domain.loads import LoadPhase
 from apps.power.domain.meter_watch import MeterCondition
 from apps.power.domain.start_gate import StartDecision, StartRequest, decide_starts
 from apps.power.domain.view import GuardView
@@ -16,6 +18,7 @@ class GuardBook:
         self._last_permit_at: float | None = None
         self._live_starts: dict[str, LiveStart] = {}
         self._waiting: frozenset[str] = frozenset()
+        self._estimates: dict[LoadPhase, EstimateTally] = {}
         self._lock = threading.Lock()
 
     def state(self) -> GuardState | None:
@@ -25,6 +28,16 @@ class GuardBook:
     def remember(self, state: GuardState) -> None:
         with self._lock:
             self._state = state
+
+    def note_estimate(self, estimate: PhaseEstimate) -> None:
+        with self._lock:
+            self._estimates[estimate.phase] = self._estimates.get(estimate.phase, EstimateTally()).added(estimate.amps)
+
+    def capture_estimates(self) -> tuple[EstimateMean, ...]:
+        with self._lock:
+            estimates = self._estimates
+            self._estimates = {}
+        return tuple(tally.mean(phase) for phase, tally in estimates.items() if tally.seconds > 0)
 
     def held_zones(self) -> frozenset[str]:
         with self._lock:

@@ -17,11 +17,14 @@ from apps.devices.services.state_store import (
     temperature_state_store,
     thermostat_state_store,
 )
+from apps.power.services.guard_book import guard_book
+from apps.telemetry.domain.ports import PhaseEstimates
 from apps.telemetry.domain.samples import SampleValue
 from apps.telemetry.services.sample_buffer import SampleBuffer, sample_buffer
 
 PHASE_SUBJECTS = {Phase.A: 'l1', Phase.B: 'l2', Phase.C: 'l3'}
 PRESENCE_SAMPLED_WITHIN = timedelta(seconds=60)
+PHASE_CURRENT_ESTIMATE = 'phase_current_estimate'
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -44,6 +47,7 @@ class CaptureSamplesUseCase(BaseUseCase[CaptureSamplesInputDTO, CaptureSamplesOu
         phase_meter_store: PhaseMeterStore,
         climate_unit_store: ClimateUnitStateStore,
         presence_store: PresenceStore,
+        estimates: PhaseEstimates,
         buffer: SampleBuffer,
     ) -> None:
         super().__init__()
@@ -54,6 +58,7 @@ class CaptureSamplesUseCase(BaseUseCase[CaptureSamplesInputDTO, CaptureSamplesOu
         self._phase_meter_store = phase_meter_store
         self._climate_unit_store = climate_unit_store
         self._presence_store = presence_store
+        self._estimates = estimates
         self._buffer = buffer
 
     @classmethod
@@ -66,6 +71,7 @@ class CaptureSamplesUseCase(BaseUseCase[CaptureSamplesInputDTO, CaptureSamplesOu
             phase_meter_store=phase_meter_store,
             climate_unit_store=climate_unit_state_store,
             presence_store=presence_store,
+            estimates=guard_book,
             buffer=sample_buffer,
         )
 
@@ -77,6 +83,7 @@ class CaptureSamplesUseCase(BaseUseCase[CaptureSamplesInputDTO, CaptureSamplesOu
             *self._phase_meter_samples(input_dto.now),
             *self._climate_unit_samples(input_dto.now),
             *self._presence_samples(input_dto.now),
+            *self._estimate_samples(input_dto.now),
         ]
         for sample in samples:
             self._buffer.add(sample)
@@ -124,6 +131,17 @@ class CaptureSamplesUseCase(BaseUseCase[CaptureSamplesInputDTO, CaptureSamplesOu
                     SampleValue(metric='presence', subject=slug, value=1.0 if seen else 0.0, recorded_at=now)
                 )
         return samples
+
+    def _estimate_samples(self, now: datetime) -> list[SampleValue]:
+        return [
+            SampleValue(
+                metric=PHASE_CURRENT_ESTIMATE,
+                subject=estimate.phase.value,
+                value=float(estimate.amps),
+                recorded_at=now,
+            )
+            for estimate in self._estimates.capture_estimates()
+        ]
 
     def _phase_meter_samples(self, now: datetime) -> list[SampleValue]:
         samples: list[SampleValue] = []

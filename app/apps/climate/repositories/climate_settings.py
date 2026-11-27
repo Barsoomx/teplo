@@ -41,7 +41,10 @@ class ClimateSettingsRepository:
     @staticmethod
     def gates() -> ClimateGates:
         stored = ClimateSettings.objects.order_by('pk').first()
-        return ClimateGates(manual_hold_live=stored is not None and stored.manual_hold_live)
+        if stored is None:
+            return ClimateGates(manual_hold_live=False)
+
+        return ClimateGates(manual_hold_live=stored.manual_hold_live, peak_floor_hold_live=stored.peak_floor_hold_live)
 
     @staticmethod
     def config_record() -> ClimateConfigRecord:
@@ -58,6 +61,7 @@ class ClimateSettingsRepository:
                 guests_end_hour=climate_settings.guests_end_hour,
             ),
             manual_hold_live=climate_settings.manual_hold_live,
+            peak_floor_hold_live=climate_settings.peak_floor_hold_live,
         )
 
     @staticmethod

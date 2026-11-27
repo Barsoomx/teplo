@@ -405,18 +405,21 @@ def test_climate_settings_page_leaves_out_the_second_floor_guard_fields(
 
     assert (set(GUARD_FIELDS) & set(form.base_fields), f_climate_settings_admin.list_display) == (
         set(),
-        ('__str__', 'outdoor_sensor', 'manual_hold_live'),
+        ('__str__', 'outdoor_sensor', 'manual_hold_live', 'peak_floor_hold_live'),
     )
 
 
-def test_climate_settings_admin_switches_the_manual_hold_in_the_list_and_on_the_page(
+def test_climate_settings_admin_switches_the_manual_hold_and_the_peak_floor_hold_in_the_list_and_on_the_page(
     f_climate_settings_admin: ClimateSettingsAdmin,
     f_request: HttpRequest,
 ) -> None:
     form = f_climate_settings_admin.get_form(f_request)
 
-    assert (f_climate_settings_admin.list_editable, 'manual_hold_live' in form.base_fields) == (
-        ('manual_hold_live',),
+    assert (
+        f_climate_settings_admin.list_editable,
+        {'manual_hold_live', 'peak_floor_hold_live'} <= set(form.base_fields),
+    ) == (
+        ('manual_hold_live', 'peak_floor_hold_live'),
         True,
     )
 

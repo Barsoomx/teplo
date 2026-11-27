@@ -1,6 +1,6 @@
 from collections.abc import Iterator
 from dataclasses import replace
-from datetime import datetime, time, timedelta
+from datetime import date, datetime, time, timedelta
 from decimal import Decimal
 from zoneinfo import ZoneInfo
 
@@ -40,6 +40,10 @@ from apps.power.domain.load_state import LoadState
 from apps.power.domain.loads import AmpsOrigin, LoadKind, LoadPhase, PhaseOrigin
 from apps.presence.domain.occupancy import Occupancy
 from apps.system.domain.clock import ClockStatus, ClockStatusCode
+from apps.tariffs.domain.energy import EnergyAmount, EnergyTally
+from apps.tariffs.domain.meter import Calibration, EnergyForecast, ForecastBasis, MeterReadingRecord, MeterValues
+from apps.tariffs.domain.tariff import PeakInterval, Register, TariffSchedule
+from apps.tariffs.usecases.get_energy_summary import EnergyDayRow, EnergySince, GetEnergySummaryOutputDTO
 
 
 @pytest.fixture
@@ -499,6 +503,75 @@ def settings_page() -> GetSettingsPageOutputDTO:
             ),
         ),
         dry_run=True,
+    )
+
+
+@pytest.fixture
+def energy_summary() -> GetEnergySummaryOutputDTO:
+    moscow = ZoneInfo('Europe/Moscow')
+    last = MeterReadingRecord(
+        id=2,
+        taken_at=datetime(2026, 11, 18, 19, 59, tzinfo=moscow),
+        t1_kwh=Decimal('58176.154'),
+        t2_kwh=Decimal('25169.259'),
+        note='Нартис-300',
+    )
+    previous = MeterReadingRecord(
+        id=1,
+        taken_at=datetime(2026, 10, 18, 20, 5, tzinfo=moscow),
+        t1_kwh=Decimal('58000.000'),
+        t2_kwh=Decimal('24800.000'),
+        note='',
+    )
+    return GetEnergySummaryOutputDTO(
+        now=datetime(2026, 11, 27, 8, 30, tzinfo=moscow),
+        schedule=TariffSchedule(
+            name='Т1 6–10',
+            valid_from=datetime(2026, 11, 27, tzinfo=moscow),
+            t1_price=Decimal('10.11'),
+            t2_price=Decimal('4.61'),
+            peaks=(PeakInterval(start=time(6), end=time(10)),),
+        ),
+        register=Register.T1,
+        peak_until=datetime(2026, 11, 27, 10, 0, tzinfo=moscow),
+        voltage=Decimal('230.0'),
+        readings=(last, previous),
+        since=EnergySince(
+            reading=last,
+            seen=EnergyTally(
+                amount=EnergyAmount(t1_kwh=Decimal('40.5'), t2_kwh=Decimal('120.25'), cost=Decimal('963.80')),
+                covered_minutes=12000,
+                span_minutes=12960,
+            ),
+            shown=EnergyAmount(t1_kwh=Decimal('49.410'), t2_kwh=Decimal('146.705'), cost=Decimal('1175.84')),
+            meter=MeterValues(t1_kwh=Decimal('58225.564'), t2_kwh=Decimal('25315.964')),
+        ),
+        calibration=Calibration(
+            factor=Decimal('1.22'),
+            metered_kwh=Decimal('549.413'),
+            seen_kwh=Decimal('450.000'),
+            since=previous.taken_at,
+            until=last.taken_at,
+        ),
+        forecast=EnergyForecast(
+            amount=EnergyAmount(t1_kwh=Decimal('160.000'), t2_kwh=Decimal('480.000'), cost=Decimal('3830.40')),
+            period_end=datetime(2026, 12, 18, 19, 59, tzinfo=moscow),
+            basis=ForecastBasis.LAST_7_DAYS,
+        ),
+        days=(
+            EnergyDayRow(
+                day=date(2026, 11, 27),
+                amount=EnergyAmount(t1_kwh=Decimal('2.100'), t2_kwh=Decimal('5.000'), cost=Decimal('44.27')),
+                coverage=Decimal('0.9800'),
+                closed=False,
+            ),
+            EnergyDayRow(
+                day=date(2026, 11, 26),
+                amount=EnergyAmount(t1_kwh=Decimal('5.500'), t2_kwh=Decimal('14.250'), cost=Decimal('121.30')),
+                coverage=Decimal('1.0000'),
+                closed=True,
+            ),
+        ),
     )
 
 

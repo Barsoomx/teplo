@@ -5,6 +5,7 @@ from zoneinfo import ZoneInfo
 import pytest
 
 from apps.climate.domain.heat_sources import FireplaceRecord
+from apps.climate.domain.peak_hold import PeakHold
 from apps.climate.domain.room_intent import IntentReason, RoomIntent
 from apps.climate.domain.zone_intent import ForcedTarget
 from apps.climate.factories import (
@@ -22,6 +23,8 @@ from apps.climate.services.room_intents import RoomIntentReader
 from apps.climate.stubs import OccupancyStoreStub
 from apps.house.factories import FloorFactory, RoomFactory
 from apps.presence.domain.occupancy import Occupancy
+from apps.tariffs.factories import TariffPeakFactory, TariffScheduleFactory
+from apps.tariffs.repositories.tariff_schedule import TariffScheduleRepository
 
 pytestmark = pytest.mark.django_db
 
@@ -73,6 +76,7 @@ def f_reader(book: ControlBook, request: pytest.FixtureRequest) -> RoomIntentRea
         gates=ClimateSettingsRepository(),
         book=book,
         occupancy=OccupancyStoreStub(occupancy=getattr(request, 'param', {})),
+        peaks=TariffScheduleRepository(),
     )
 
 
@@ -184,3 +188,48 @@ def test_read_gives_the_fireplaces_with_their_marks(f_reader: RoomIntentReader) 
         ),
         frozenset({'open-space'}),
     )
+
+
+@pytest.fixture
+def f_peak_reader(book: ControlBook) -> RoomIntentReader:
+    ClimateSettingsFactory.create(peak_floor_hold_live=True)
+    day_night = TariffScheduleFactory.create(valid_from=datetime(2022, 11, 14, tzinfo=MOSCOW))
+    TariffPeakFactory.create(schedule=day_night, start=time(7), end=time(23))
+    peak = TariffScheduleFactory.create(valid_from=datetime(2026, 11, 27, tzinfo=MOSCOW))
+    TariffPeakFactory.create(schedule=peak, start=time(6), end=time(10))
+    return RoomIntentReader(
+        rooms=RoomClimateRepository(),
+        guests=ClimateSettingsRepository(),
+        fireplaces=HeatSourceRepository(),
+        gates=ClimateSettingsRepository(),
+        book=book,
+        occupancy=OccupancyStoreStub(occupancy={}),
+        peaks=TariffScheduleRepository(),
+    )
+
+
+@pytest.mark.parametrize(
+    ('now', 'clock_trusted', 'peak'),
+    [
+        (
+            datetime(2026, 11, 28, 7, 0, tzinfo=MOSCOW),
+            True,
+            PeakHold(until=datetime(2026, 11, 28, 10, 0, tzinfo=MOSCOW), live=True),
+        ),
+        (datetime(2026, 11, 28, 12, 0, tzinfo=MOSCOW), True, None),
+        (
+            datetime(2026, 11, 26, 21, 0, tzinfo=MOSCOW),
+            True,
+            PeakHold(until=datetime(2026, 11, 26, 23, 0, tzinfo=MOSCOW), live=True),
+        ),
+        (datetime(2026, 11, 28, 7, 0, tzinfo=MOSCOW), False, None),
+    ],
+    ids=['in_the_peak', 'after_the_peak', 'by_the_schedule_in_force_then', 'untrusted_clock'],
+)
+def test_read_takes_the_peak_of_the_tariff_in_force_on_a_trusted_clock(
+    f_peak_reader: RoomIntentReader,
+    now: datetime,
+    clock_trusted: bool,
+    peak: PeakHold | None,
+) -> None:
+    assert f_peak_reader.read(now, clock_trusted=clock_trusted).peak == peak

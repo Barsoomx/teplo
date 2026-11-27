@@ -32,6 +32,27 @@ class PhaseEstimate:
     parts: tuple[EstimatePart, ...]
 
 
+@dataclass(frozen=True, kw_only=True)
+class EstimateMean:
+    phase: LoadPhase
+    amps: Decimal
+
+
+@dataclass(frozen=True, kw_only=True)
+class EstimateTally:
+    total: Decimal = Decimal(0)
+    seconds: int = 0
+
+    def added(self, amps: Decimal) -> 'EstimateTally':
+        return EstimateTally(total=self.total + amps, seconds=self.seconds + 1)
+
+    def mean(self, phase: LoadPhase) -> EstimateMean:
+        return EstimateMean(
+            phase=phase,
+            amps=(self.total / self.seconds).quantize(ESTIMATE_STEP, rounding=ROUND_HALF_UP),
+        )
+
+
 def estimate_phase(
     phase: LoadPhase,
     *,

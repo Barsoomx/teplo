@@ -166,6 +166,18 @@
         {% elif entry.kind == 'load_phase_learned' %}
         <span class="event-mark">{% icon 'zap' %}</span>
         <div class="event-body"><p class="event-text">{{ entry|load_phase_learned_text }}</p></div>
+        {% elif entry.kind == 'peak_floor_hold_started' or entry.kind == 'peak_floor_hold_ended' %}
+        <span class="event-mark">{% if entry.payload.live %}{% icon 'zap' %}{% else %}{% icon 'eye' %}{% endif %}</span>
+        <div class="event-body">
+          <p class="event-text">{{ entry|peak_hold_text }}</p>
+          {% with note=entry|peak_hold_note %}{% if note %}<p class="event-note">{{ note }}</p>{% endif %}{% endwith %}
+        </div>
+        {% elif entry.kind == 'meter_reading_recorded' %}
+        <span class="event-mark">{% icon 'zap' %}</span>
+        <div class="event-body">
+          <p class="event-text">{{ entry|meter_reading_text }}</p>
+          {% if entry.payload.note %}<p class="event-note">{{ entry.payload.note }}</p>{% endif %}
+        </div>
         {% elif entry.kind == 'settings_changed' %}
         <span class="event-mark">{% icon 'settings-2' %}</span>
         <div class="event-body"><p class="event-text">{{ entry|settings_change_text }}</p></div>

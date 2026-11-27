@@ -184,8 +184,8 @@ class ClimateSettingsAdminForm(forms.ModelForm):
 @admin.register(ClimateSettings)
 class ClimateSettingsAdmin(admin.ModelAdmin):
     form = ClimateSettingsAdminForm
-    list_display = ('__str__', 'outdoor_sensor', 'manual_hold_live')
-    list_editable = ('manual_hold_live',)
+    list_display = ('__str__', 'outdoor_sensor', 'manual_hold_live', 'peak_floor_hold_live')
+    list_editable = ('manual_hold_live', 'peak_floor_hold_live')
     exclude = GUARD_FIELDS
     readonly_fields = ('guests_until',)
 

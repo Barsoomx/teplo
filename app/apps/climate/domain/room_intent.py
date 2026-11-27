@@ -7,6 +7,7 @@ from enum import StrEnum
 from apps.climate.domain.heat_sources import FireplaceRecord
 from apps.climate.domain.modes import ScheduleMode
 from apps.climate.domain.optimal_start import NO_LEAD
+from apps.climate.domain.peak_hold import PeakHold
 from apps.climate.domain.room_climate import RoomClimateSettings
 from apps.climate.domain.schedule import next_comfort_start, next_transition, resolve_mode
 from apps.climate.domain.zone import AirTargets, ZoneSettings
@@ -55,6 +56,14 @@ class RoomIntent:
     until: datetime | None
     forced: tuple[ForcedTarget, ...]
 
+    @property
+    def raised_by_override(self) -> bool:
+        if self.reason is not IntentReason.OVERRIDE or not self.forced:
+            return False
+
+        override = self.forced[-1]
+        return override.target > override.beneath
+
 
 @dataclass(frozen=True, kw_only=True)
 class GuestsRecord:
@@ -71,6 +80,7 @@ class RoomIntents:
     manual_hold_live: bool = False
     occupancy: Mapping[str, Occupancy] = field(default_factory=dict)
     would_be: Mapping[str, RoomIntent] = field(default_factory=dict)
+    peak: PeakHold | None = None
 
     def of(self, room: str) -> RoomIntent | None:
         return self.by_room.get(room)
@@ -97,12 +107,24 @@ class RoomIntents:
         intent = None if zone.room_slug is None else self.of(zone.room_slug)
         forced = () if intent is None else intent.forced
         hands_off = self.manual_hold_live and zone.held_by_hand(self.now)
+        peak = self._peak_of(zone, intent)
         return ZoneIntent(
             forced=forced,
             backup=zone.slug in backed_up,
-            learns=not forced and not hands_off and zone.room_slug not in heated,
+            learns=not forced and not hands_off and zone.room_slug not in heated and not _held(peak),
             hands_off=hands_off,
+            peak=peak,
         )
+
+    def _peak_of(self, zone: ZoneSettings, intent: RoomIntent | None) -> PeakHold | None:
+        if self.peak is None or zone.is_boosted(self.now):
+            return None
+
+        return None if intent is not None and intent.raised_by_override else self.peak
+
+
+def _held(peak: PeakHold | None) -> bool:
+    return peak is not None and peak.live
 
 
 def occupancy_holds(
@@ -154,6 +176,7 @@ def resolve_room_intents(
     fireplaces: Iterable[FireplaceRecord] = (),
     manual_hold_live: bool = False,
     occupancy: Mapping[str, Occupancy] | None = None,
+    peak: PeakHold | None = None,
 ) -> RoomIntents:
     settled = tuple(rooms)
     known: Mapping[str, Occupancy] = {} if occupancy is None else occupancy
@@ -188,6 +211,7 @@ def resolve_room_intents(
         manual_hold_live=manual_hold_live,
         occupancy=known,
         would_be=would_be,
+        peak=peak,
     )
 
 

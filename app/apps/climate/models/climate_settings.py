@@ -28,6 +28,11 @@ MANUAL_HOLD_HELP = gettext_lazy(
     'only journaled and teplo reverts it at the zone’s next allowed write',
 )
 
+PEAK_FLOOR_HOLD_HELP = gettext_lazy(
+    'While on, every floor holds its idle floor setpoint through the T1 peak of the tariff in force, unless it is '
+    'boosted or its room’s override raises its target; while off, the peak is only journaled',
+)
+
 
 class ClimateSettings(models.Model):
     outdoor_sensor = models.ForeignKey(
@@ -99,6 +104,7 @@ class ClimateSettings(models.Model):
         validators=[MaxValueValidator(GUESTS_END_HOUR_MAX)],
     )
     manual_hold_live = models.BooleanField(default=False, db_default=False, help_text=MANUAL_HOLD_HELP)
+    peak_floor_hold_live = models.BooleanField(default=False, db_default=False, help_text=PEAK_FLOOR_HOLD_HELP)
     updated_at = models.DateTimeField(auto_now=True)
 
     class Meta:

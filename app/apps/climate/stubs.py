@@ -88,6 +88,14 @@ class ClimateGatesStoreStub:
         return self._gates
 
 
+class PeakStoreStub:
+    def __init__(self, until: datetime | None) -> None:
+        self._until = until
+
+    def peak_until(self, now: datetime) -> datetime | None:
+        return None if self._until is None or self._until <= now else self._until
+
+
 class ZoneLearningStoreStub:
     def __init__(
         self,

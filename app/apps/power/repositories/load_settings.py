@@ -1,6 +1,7 @@
 from collections.abc import Collection
 from dataclasses import asdict
 from datetime import timedelta
+from decimal import Decimal
 
 from apps.core.repositories.write_lock import lock_for_update
 from apps.power.domain.control import EstimateSettings, LoadControl, PhaseThresholds
@@ -33,6 +34,11 @@ class LoadSettingsRepository:
                 base_amps=load_settings.estimated_base_amps,
             ),
         )
+
+    @staticmethod
+    def nominal_voltage() -> Decimal:
+        stored = LoadSettings.objects.order_by('pk').first()
+        return (LoadSettings() if stored is None else stored).nominal_voltage
 
     @staticmethod
     def config_record() -> LoadSettingsRecord:

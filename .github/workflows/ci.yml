@@ -60,6 +60,8 @@ jobs:
           TEPLO_SITE=example TEPLO_DB_PATH=/tmp/teplo-example.sqlite3 poetry run python app/manage.py shell -c "from apps.climate.models import HeatSource; assert not HeatSource.objects.exists()"
           TEPLO_SITE=barsoom TEPLO_DB_PATH=/tmp/teplo-barsoom.sqlite3 poetry run python app/manage.py shell -c "from datetime import timedelta; from apps.climate.models import RoomClimate; from apps.devices.domain.kinds import DeviceDriver; from apps.devices.models import Device; from apps.devices.repositories.device import DeviceRepository; from apps.presence.domain.rooms import OccupancyRoom; from apps.presence.repositories.occupancy_rooms import OccupancyRoomRepository; pc = Device.objects.get(slug='pc-office'); assert ((pc.name, pc.kind, pc.driver, pc.node, pc.room.slug, pc.monitor_only), sorted(RoomClimate.objects.values_list('room__slug', 'follows_occupancy', 'vacant_after_minutes')), [(d.slug, d.node) for d in DeviceRepository.esphome_devices() if d.driver == DeviceDriver.ESPHOME_PRESENCE], OccupancyRoomRepository.occupancy_rooms()) == (('Компьютер: кабинет', 'presence_sensor', 'esphome_presence', '', 'office', False), [('bathroom-1f', False, 20), ('bathroom-2f', False, 20), ('bedroom', False, 20), ('office', False, 20), ('open-space', False, 20)], [('pc-office', 'pc-office')], [OccupancyRoom(slug='office', name='Кабинет', vacant_after=timedelta(minutes=20), follows_occupancy=False, sources=('pc-office',))])"
           TEPLO_SITE=example TEPLO_DB_PATH=/tmp/teplo-example.sqlite3 poetry run python app/manage.py shell -c "from apps.devices.models import Device; assert not Device.objects.filter(kind='presence_sensor').exists()"
+          TEPLO_SITE=barsoom TEPLO_DB_PATH=/tmp/teplo-barsoom.sqlite3 poetry run python app/manage.py shell -c "from datetime import datetime; from zoneinfo import ZoneInfo; from apps.climate.repositories.climate_settings import ClimateSettingsRepository; from apps.power.repositories.load_settings import LoadSettingsRepository; from apps.tariffs.domain.tariff import Register; from apps.tariffs.repositories.meter_reading import MeterReadingRepository; from apps.tariffs.repositories.tariff_schedule import TariffScheduleRepository; moscow = ZoneInfo('Europe/Moscow'); book = TariffScheduleRepository.book(); at = lambda day, hour: datetime(2026, 11, day, hour, tzinfo=moscow); assert (sorted((schedule.name, schedule.valid_from.astimezone(moscow).isoformat(), str(schedule.t1_price), str(schedule.t2_price), [(peak.start.isoformat(), peak.end.isoformat()) for peak in schedule.peaks]) for schedule in book.schedules), [book.register_at(at(20, 8)), book.register_at(at(20, 22)), book.register_at(at(28, 8)), book.register_at(at(28, 12))], book.peak_until(at(28, 7)), [(reading.taken_at.astimezone(moscow).isoformat(), str(reading.t1_kwh), str(reading.t2_kwh)) for reading in MeterReadingRepository.readings()], ClimateSettingsRepository.gates().peak_floor_hold_live, str(LoadSettingsRepository.nominal_voltage())) == ([('День 7–23', '2022-11-14T00:00:00+03:00', '10.11', '4.61', [('07:00:00', '23:00:00')]), ('Т1 6–10', '2026-11-27T00:00:00+03:00', '10.11', '4.61', [('06:00:00', '10:00:00')])], [Register.T1, Register.T1, Register.T1, Register.T2], at(28, 10), [('2026-11-18T19:59:00+03:00', '58176.154', '25169.259')], False, '230.0')"
+          TEPLO_SITE=example TEPLO_DB_PATH=/tmp/teplo-example.sqlite3 poetry run python app/manage.py shell -c "from apps.tariffs.models import MeterReading, TariffSchedule; assert (TariffSchedule.objects.exists(), MeterReading.objects.exists()) == (False, False)"
       - name: Site migrations stop before a room loses its comfort or the bedroom its backup heat
         env:
           DJANGO_SETTINGS_MODULE: settings.settings
@@ -228,6 +230,22 @@ jobs:
           poetry run python app/manage.py shell -c "from apps.devices.models import Device; Device.objects.filter(slug='ac-bedroom').delete()"
           poetry run python app/manage.py migrate devices 0005 --noinput
           poetry run python app/manage.py migrate --noinput
+      - name: Site migrations roll back past the tariffs
+        env:
+          DJANGO_SETTINGS_MODULE: settings.settings
+          DJANGO_SECRET_KEY: ci-site-migrations-only
+        run: |
+          for site in example barsoom; do
+            cp /tmp/teplo-$site.sqlite3 /tmp/teplo-$site-tariffs.sqlite3
+            export TEPLO_SITE=$site TEPLO_DB_PATH=/tmp/teplo-$site-tariffs.sqlite3
+            poetry run python app/manage.py migrate tariffs zero --noinput
+            poetry run python app/manage.py migrate climate 0015 --noinput
+            poetry run python app/manage.py migrate power 0008 --noinput
+            poetry run python app/manage.py shell -c "from django.db import connection; cursor = connection.cursor(); columns = lambda table: [column.name for column in connection.introspection.get_table_description(cursor, table)]; assert ([table for table in connection.introspection.table_names() if table.startswith('tariffs_')], 'peak_floor_hold_live' in columns('climate_climatesettings'), 'nominal_voltage' in columns('power_loadsettings')) == ([], False, False)"
+            poetry run python app/manage.py migrate --noinput
+          done
+          TEPLO_SITE=barsoom TEPLO_DB_PATH=/tmp/teplo-barsoom-tariffs.sqlite3 poetry run python app/manage.py shell -c "from apps.tariffs.models import MeterReading, TariffPeak, TariffSchedule; assert (sorted(TariffSchedule.objects.values_list('name', flat=True)), TariffPeak.objects.count(), MeterReading.objects.count()) == (['День 7–23', 'Т1 6–10'], 2, 1)"
+          TEPLO_SITE=example TEPLO_DB_PATH=/tmp/teplo-example-tariffs.sqlite3 poetry run python app/manage.py shell -c "from apps.tariffs.models import MeterReading, TariffSchedule; assert (TariffSchedule.objects.exists(), MeterReading.objects.exists()) == (False, False)"
       - name: Deploy steps run in their order on an empty database
         env:
           DJANGO_SETTINGS_MODULE: settings.settings

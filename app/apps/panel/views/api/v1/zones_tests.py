@@ -13,6 +13,7 @@ from apps.panel.usecases.get_panel_overview import GetPanelOverviewOutputDTO
 pytestmark = pytest.mark.django_db
 
 HELD_UNTIL = datetime(2026, 11, 4, 18, 40, tzinfo=ZoneInfo('Europe/Moscow'))
+PEAK_ENDS = datetime(2026, 11, 5, 10, 0, tzinfo=ZoneInfo('Europe/Moscow'))
 KITCHEN = {
     'slug': 'kitchen',
     'name': 'Кухня',
@@ -32,6 +33,8 @@ KITCHEN = {
     'air_target': '22.0',
     'room': None,
     'manual_until': None,
+    'peak_until': None,
+    'peak_live': False,
 }
 
 
@@ -50,6 +53,14 @@ def m_held_overview_use_case(panel_overview: GetPanelOverviewOutputDTO) -> Itera
         yield use_case
 
 
+@pytest.fixture
+def m_peak_overview_use_case(panel_overview: GetPanelOverviewOutputDTO) -> Iterator[MagicMock]:
+    kitchen = replace(panel_overview.zones[0], peak_until=PEAK_ENDS, peak_live=True)
+    with mock.patch('apps.panel.views.api.v1.zones.GetPanelOverviewUseCase') as use_case:
+        use_case.init.return_value.execute.return_value = replace(panel_overview, zones=(kitchen,))
+        yield use_case
+
+
 def test_zones_api_returns_overview(f_client: Client, m_overview_use_case: MagicMock) -> None:
     response = f_client.get('/api/v1/zones/')
 
@@ -62,6 +73,19 @@ def test_zones_api_gives_the_end_of_a_hold_by_hand(f_client: Client, m_held_over
     assert (response.status_code, response.json(), m_held_overview_use_case.init.call_count) == (
         200,
         [{**KITCHEN, 'manual_until': '2026-11-04T18:40:00+03:00'}],
+        1,
+    )
+
+
+def test_zones_api_gives_the_end_of_the_t1_peak_a_floor_waits_out(
+    f_client: Client,
+    m_peak_overview_use_case: MagicMock,
+) -> None:
+    response = f_client.get('/api/v1/zones/')
+
+    assert (response.status_code, response.json(), m_peak_overview_use_case.init.call_count) == (
+        200,
+        [{**KITCHEN, 'peak_until': '2026-11-05T10:00:00+03:00', 'peak_live': True}],
         1,
     )
 

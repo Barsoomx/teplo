@@ -1537,3 +1537,171 @@ msgstr "%(name)s: снова по присутствию"
 #, python-format
 msgid "%(name)s follows occupancy: comfort while someone is here, the night target once nobody has been here for %(minutes)s min; the windows apply while there is no presence data."
 msgstr "%(name)s следует присутствию: комфорт, пока здесь кто-то есть, и ночная цель, когда никого нет %(minutes)s мин; окна действуют, пока нет данных о присутствии."
+
+msgid "Electricity"
+msgstr "Электричество"
+
+msgid "teplo electricity"
+msgstr "teplo: электричество"
+
+#, python-format
+msgid "Tariff “%(name)s”: T1 %(t1)s ₽/kWh, T2 %(t2)s ₽/kWh."
+msgstr "Тариф «%(name)s»: Т1 %(t1)s ₽/кВт·ч, Т2 %(t2)s ₽/кВт·ч."
+
+#, python-format
+msgid "Now T1 until %(time)s."
+msgstr "Сейчас Т1 до %(time)s."
+
+msgid "Now T2."
+msgstr "Сейчас Т2."
+
+msgid "No tariff yet: add a tariff schedule in the admin and teplo counts the rubles."
+msgstr "Тарифа пока нет: добавьте расписание тарифа в админке, и teplo посчитает рубли."
+
+#, python-format
+msgid "Since the readings of %(moment)s"
+msgstr "С показаний %(moment)s"
+
+msgid "T1"
+msgstr "Т1"
+
+msgid "T2"
+msgstr "Т2"
+
+msgid "Cost"
+msgstr "Стоимость"
+
+#, python-format
+msgid "%(kwh)s kWh"
+msgstr "%(kwh)s кВт·ч"
+
+#, python-format
+msgid "%(cost)s ₽"
+msgstr "%(cost)s ₽"
+
+#, python-format
+msgid "The meter now, as teplo estimates it: T1 %(t1)s, T2 %(t2)s kWh"
+msgstr "Счётчик сейчас, по оценке teplo: Т1 %(t1)s, Т2 %(t2)s кВт·ч"
+
+#, python-format
+msgid "Forecast for the month until %(until)s: %(cost)s ₽ (T1 %(t1)s kWh, T2 %(t2)s kWh)"
+msgstr "Прогноз на месяц до %(until)s: %(cost)s ₽ (Т1 %(t1)s кВт·ч, Т2 %(t2)s кВт·ч)"
+
+msgid "by the average since the readings"
+msgstr "по среднему с показаний"
+
+msgid "by the average of the last 7 days"
+msgstr "по среднему за последние 7 дней"
+
+#, python-format
+msgid "teplo sees %(share)s%% of the meter, correction ×%(factor)s"
+msgstr "teplo видит %(share)s%% счётчика, поправка ×%(factor)s"
+
+msgid "The correction appears once the readings are entered a second time"
+msgstr "Поправка появится после второй передачи показаний"
+
+#, python-format
+msgid "teplo has the current of %(coverage)s%% of the minutes since then; a missing minute counts nothing"
+msgstr "teplo знает ток %(coverage)s%% минут с тех пор; минута без данных не считается"
+
+msgid "Enter the meter readings below: teplo counts the month from them."
+msgstr "Введите показания счётчика ниже: от них teplo считает месяц."
+
+msgid "Meter readings"
+msgstr "Показания счётчика"
+
+msgid "Taken at"
+msgstr "Когда сняты"
+
+msgid "T1, kWh"
+msgstr "Т1, кВт·ч"
+
+msgid "T2, kWh"
+msgstr "Т2, кВт·ч"
+
+msgid "Note"
+msgstr "Заметка"
+
+msgid "Save the readings"
+msgstr "Сохранить показания"
+
+msgid "Saved. The month counts from the newest readings."
+msgstr "Сохранено. Месяц считается от последних показаний."
+
+#, python-format
+msgid "%(moment)s: T1 %(t1)s, T2 %(t2)s kWh"
+msgstr "%(moment)s: Т1 %(t1)s, Т2 %(t2)s кВт·ч"
+
+msgid "By day, as teplo counts it, without the correction"
+msgstr "По дням, как считает teplo, без поправки"
+
+msgid "Day"
+msgstr "День"
+
+msgid "Minutes seen"
+msgstr "Минут с данными"
+
+msgid "so far"
+msgstr "пока"
+
+#, python-format
+msgid "teplo counts from the current of each minute at %(voltage)s V: the clamps sit on the inputs of the stabilizers and a phase without a clamp is estimated from its loads, so this is an estimate; the correction from the last two readings brings it to the meter."
+msgstr "teplo считает по току каждой минуты при %(voltage)s В: клещи стоят на входах стабилизаторов, а фаза без клещей оценивается по её нагрузкам, так что это оценка; поправка по двум последним показаниям подгоняет её к счётчику."
+
+msgid "Enter the meter readings to count the month"
+msgstr "Введите показания счётчика, чтобы считать месяц"
+
+#, python-format
+msgid "Since %(day)s: %(cost)s ₽"
+msgstr "С %(day)s: %(cost)s ₽"
+
+#, python-format
+msgid "forecast for the month %(cost)s ₽"
+msgstr "прогноз на месяц %(cost)s ₽"
+
+msgid "Floors wait out the T1 peak"
+msgstr "Полы ждут конца пика Т1"
+
+#, python-format
+msgid "T1 peak: the floor waits until %(time)s"
+msgstr "Пик Т1: пол ждёт до %(time)s"
+
+#, python-format
+msgid "T1 peak until %(time)s: watching"
+msgstr "Пик Т1 до %(time)s: наблюдение"
+
+#, python-format
+msgid "Floors wait for the T1 peak to end at %(time)s"
+msgstr "Полы ждут конца пика Т1 до %(time)s"
+
+#, python-format
+msgid "Floors would wait for the T1 peak to end at %(time)s"
+msgstr "Полы ждали бы конца пика Т1 до %(time)s"
+
+msgid "The T1 peak is over, the floors heat again"
+msgstr "Пик Т1 кончился, полы снова греют"
+
+msgid "The T1 peak is over"
+msgstr "Пик Т1 кончился"
+
+msgid "Watching: the floors heat as usual"
+msgstr "Наблюдение: полы греют как обычно"
+
+#, python-format
+msgid "Meter readings of %(moment)s: T1 %(t1)s kWh, T2 %(t2)s kWh"
+msgstr "Показания счётчика на %(moment)s: Т1 %(t1)s кВт·ч, Т2 %(t2)s кВт·ч"
+
+msgid "The note is too long"
+msgstr "Заметка слишком длинная"
+
+msgid "The readings cannot be taken in the future"
+msgstr "Показания не могут быть сняты в будущем"
+
+msgid "Readings of this moment are already entered"
+msgstr "Показания на этот момент уже введены"
+
+msgid "Below the readings before it: the meter only counts up"
+msgstr "Меньше предыдущих показаний: счётчик только прибавляет"
+
+msgid "Above the readings after it: the meter only counts up"
+msgstr "Больше следующих показаний: счётчик только прибавляет"

@@ -16,6 +16,7 @@ GATE_INPUTS = (
     'name="air_control_live"',
     'name="backup_live"',
     'name="manual_hold_live"',
+    'name="peak_floor_hold_live"',
     'name="load_management_live"',
     'name="loads-0-live"',
     'name="loads-1-live"',
@@ -35,6 +36,17 @@ def m_manual_hold_settings_use_case(
     settings_page: GetSettingsPageOutputDTO,
 ) -> Iterator[MagicMock]:
     climate = replace(settings_page.climate, manual_hold_live=request.param)
+    with mock.patch('apps.panel.views.settings_page.GetSettingsPageUseCase') as use_case:
+        use_case.init.return_value.execute.return_value = replace(settings_page, climate=climate)
+        yield use_case
+
+
+@pytest.fixture
+def m_peak_hold_settings_use_case(
+    request: pytest.FixtureRequest,
+    settings_page: GetSettingsPageOutputDTO,
+) -> Iterator[MagicMock]:
+    climate = replace(settings_page.climate, peak_floor_hold_live=request.param)
     with mock.patch('apps.panel.views.settings_page.GetSettingsPageUseCase') as use_case:
         use_case.init.return_value.execute.return_value = replace(settings_page, climate=climate)
         yield use_case
@@ -275,6 +287,29 @@ def test_settings_page_shows_the_gate_of_manual_changes_on_the_climate_card(
         'href="/admin/climate/climatesettings/1/change/"' in card,
         m_manual_hold_settings_use_case.init.call_count,
     ) == (True, True, 1)
+
+
+@pytest.mark.parametrize(
+    ('m_peak_hold_settings_use_case', 'state'),
+    [(False, 'Наблюдение'), (True, 'Работает')],
+    ids=['watching', 'live'],
+    indirect=['m_peak_hold_settings_use_case'],
+)
+def test_settings_page_shows_the_gate_of_the_peak_floor_hold_on_the_climate_card(
+    f_russian_client: Client,
+    m_peak_hold_settings_use_case: MagicMock,
+    state: str,
+) -> None:
+    response = f_russian_client.get('/settings/')
+
+    content = response.content.decode()
+    card_at = content.index('id="climate-settings"')
+    card = content[card_at : content.index('</article>', card_at)]
+    gate_at = card.index('Полы ждут конца пика Т1')
+    assert (
+        state in card[gate_at : card.index('</p>', gate_at)],
+        m_peak_hold_settings_use_case.init.call_count,
+    ) == (True, 1)
 
 
 def test_settings_page_shows_the_gate_of_a_heat_source_under_its_name(

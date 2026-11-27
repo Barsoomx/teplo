@@ -8,6 +8,7 @@ import pytest
 from apps.climate.domain.backup_heat import BackupHeat
 from apps.climate.domain.heat_sources import FireplaceRecord
 from apps.climate.domain.modes import CommandSource, ZoneKind
+from apps.climate.domain.peak_hold import PeakHold
 from apps.climate.domain.room_climate import RoomClimateSettings, RoomOverride
 from apps.climate.domain.room_intent import (
     MAX_GUEST_NIGHTS,
@@ -736,3 +737,71 @@ def test_room_intents_expose_the_occupancy_they_were_resolved_with() -> None:
         None,
         _office(IntentReason.SETBACK, OFFICE_NIGHT, OFFICE_OPENS),
     )
+
+
+PEAK = PeakHold(until=NIGHT + timedelta(hours=9), live=True)
+WATCHED_PEAK = PeakHold(until=NIGHT + timedelta(hours=9), live=False)
+LOWERED = RoomIntent(
+    room='open-space',
+    reason=IntentReason.OVERRIDE,
+    target=Decimal('19.0'),
+    until=NIGHT + timedelta(hours=1),
+    forced=(ForcedTarget(target=Decimal('19.0'), beneath=SETBACK),),
+)
+
+
+@pytest.mark.parametrize(
+    ('intents', 'zone', 'expected'),
+    [
+        (
+            replace(INTENTS, peak=PEAK),
+            replace(KITCHEN, room_slug='bedroom'),
+            ZoneIntent(forced=(), backup=False, learns=False, peak=PEAK),
+        ),
+        (
+            replace(INTENTS, peak=WATCHED_PEAK),
+            replace(KITCHEN, room_slug='bedroom'),
+            ZoneIntent(forced=(), backup=False, learns=True, peak=WATCHED_PEAK),
+        ),
+        (
+            replace(INTENTS, peak=PEAK),
+            KITCHEN,
+            ZoneIntent(forced=(OVERRIDE_AT_NIGHT,), backup=False, learns=False),
+        ),
+        (
+            replace(INTENTS, peak=PEAK, by_room={**INTENTS.by_room, 'open-space': LOWERED}),
+            KITCHEN,
+            ZoneIntent(forced=LOWERED.forced, backup=False, learns=False, peak=PEAK),
+        ),
+        (
+            replace(INTENTS, peak=PEAK),
+            replace(KITCHEN, room_slug='bedroom', boost_until=NIGHT + timedelta(hours=1)),
+            ZoneIntent(forced=(), backup=False, learns=True),
+        ),
+        (
+            replace(INTENTS, peak=PEAK),
+            replace(KITCHEN, room_slug=None),
+            ZoneIntent(forced=(), backup=False, learns=False, peak=PEAK),
+        ),
+    ],
+    ids=[
+        'held_and_learns_nothing',
+        'watched_and_learns',
+        'override_raising_the_room_wins',
+        'override_lowering_the_room_is_held_too',
+        'boost_wins',
+        'zone_without_a_room_is_held',
+    ],
+)
+def test_zone_waits_out_the_peak_unless_the_owner_asked_for_heat(
+    intents: RoomIntents,
+    zone: ZoneSettings,
+    expected: ZoneIntent,
+) -> None:
+    assert intents.zone_intent(zone, backed_up=frozenset()) == expected
+
+
+def test_room_intents_carry_the_peak_they_were_resolved_with() -> None:
+    intents = resolve_room_intents((OPEN_SPACE,), now=NIGHT, clock_trusted=True, guests_until=None, peak=PEAK)
+
+    assert intents.peak == PEAK

@@ -1,5 +1,7 @@
 from datetime import datetime
 
+from apps.power.domain.estimate import EstimateMean
+
 JournalLine = tuple[str, str, dict[str, object], datetime]
 
 
@@ -19,3 +21,13 @@ class JournalWriterStub:
             raise self._errors[self._attempts - 1]
 
         self._lines.append((kind, subject, payload, created_at))
+
+
+class PhaseEstimatesStub:
+    def __init__(self, estimates: tuple[EstimateMean, ...]) -> None:
+        self._estimates = estimates
+
+    def capture_estimates(self) -> tuple[EstimateMean, ...]:
+        estimates = self._estimates
+        self._estimates = ()
+        return estimates

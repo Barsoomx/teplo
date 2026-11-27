@@ -3,6 +3,7 @@
     <div class="gates">
       {% if climate.id %}{% url 'admin:climate_climatesettings_change' climate.id as admin_url %}{% else %}{% url 'admin:climate_climatesettings_changelist' as admin_url %}{% endif %}
       {% translate 'Manual changes on the thermostats' as label %}{% include 'panel/_gate.html' with live=climate.manual_hold_live url=admin_url %}
+      {% translate 'Floors wait out the T1 peak' as label %}{% include 'panel/_gate.html' with live=climate.peak_floor_hold_live url=admin_url %}
     </div>
     {% include 'panel/_form_errors.html' with form=climate_form %}
     <fieldset class="field-group">

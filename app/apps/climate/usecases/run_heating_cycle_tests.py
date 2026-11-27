@@ -19,6 +19,8 @@ from apps.climate.domain.events import (
     ExternalHeatEnded,
     ExternalHeatStarted,
     OptimalStartDryRun,
+    PeakFloorHoldEnded,
+    PeakFloorHoldStarted,
     ZoneCommandFailed,
     ZoneCommandIssued,
     ZoneMorningRejected,
@@ -103,6 +105,8 @@ from apps.power.usecases.shed_phase_loads import (
     ShedPhaseLoadsUseCase,
 )
 from apps.power.usecases.watch_phases import WatchPhasesInputDTO, WatchPhasesUseCase
+from apps.tariffs.factories import TariffPeakFactory, TariffScheduleFactory
+from apps.tariffs.repositories.tariff_schedule import TariffScheduleRepository
 
 pytestmark = pytest.mark.django_db
 
@@ -117,6 +121,8 @@ CAPPED_START = COMFORT_AT - timedelta(hours=4)
 BOOST_END = MORNING + timedelta(hours=2)
 GUESTS_LEAVE = datetime(2026, 10, 29, 14, 0, tzinfo=MOSCOW)
 STEPPED_FORWARD = MORNING + timedelta(hours=2)
+PEAK_ENDS = datetime(2026, 10, 29, 10, 0, tzinfo=MOSCOW)
+AFTER_THE_PEAK = PEAK_ENDS + timedelta(minutes=30)
 FRESH = timedelta(0)
 MINUTE = timedelta(minutes=1)
 UNAVAILABLE_AFTER = timedelta(minutes=10)
@@ -428,6 +434,7 @@ def _use_case(
             gates=ClimateSettingsRepository(),
             book=book,
             occupancy=OccupancyStoreStub(occupancy={}),
+            peaks=TariffScheduleRepository(),
         ),
         climate_settings=ClimateSettingsRepository(),
         learning=ZoneLearningRepository() if learning is None else learning,
@@ -768,6 +775,8 @@ def dispatcher(f_events: list[DomainEvent]) -> EventDispatcher:
         ZoneMorningRejected,
         ExternalHeatStarted,
         ExternalHeatEnded,
+        PeakFloorHoldStarted,
+        PeakFloorHoldEnded,
     ):
         event_dispatcher.register(event_type, f_events.append)
     return event_dispatcher
@@ -5189,3 +5198,70 @@ def test_hold_by_hand_wins_over_a_room_target_the_owner_forced(
     output = f_held_overridden_cycle.execute(_at(MORNING))
 
     assert (output.outcomes, f_living_room_thermostat.commands) == ({'living-room': ZoneCycleOutcome.HANDS_OFF}, [])
+
+
+@pytest.fixture
+def f_peak_cycle(
+    request: pytest.FixtureRequest,
+    f_zone: Zone,
+    f_thermostat: FloorThermostatStub,
+    dispatcher: EventDispatcher,
+) -> RunHeatingCycleUseCase:
+    schedule = TariffScheduleFactory.create(valid_from=MORNING - timedelta(days=30))
+    TariffPeakFactory.create(schedule=schedule, start=time(6), end=time(10))
+    ClimateSettingsFactory.create(peak_floor_hold_live=request.param)
+    return _cycle(f_zone, _state('22.0'), f_thermostat, dispatcher)
+
+
+@pytest.mark.parametrize(
+    ('f_peak_cycle', 'setpoint'),
+    [(True, '18.0'), (False, '28.0')],
+    ids=['live_hold_writes_the_idle_floor_setpoint', 'watched_hold_writes_the_schedule'],
+    indirect=['f_peak_cycle'],
+)
+def test_cycle_journals_the_peak_it_holds_the_floors_through(
+    f_peak_cycle: RunHeatingCycleUseCase,
+    f_thermostat: FloorThermostatStub,
+    f_events: list[DomainEvent],
+    setpoint: str,
+) -> None:
+    f_peak_cycle.execute(_at(MORNING))
+
+    live = setpoint == '18.0'
+    assert (f_thermostat.commands, f_events) == (
+        [('setpoint', Decimal(setpoint))],
+        [
+            PeakFloorHoldStarted(until=PEAK_ENDS, live=live, zones=('kitchen',), occurred_at=MORNING),
+            _issued('kitchen', setpoint, MORNING),
+        ],
+    )
+
+
+@pytest.mark.parametrize('f_peak_cycle', [True], indirect=True)
+def test_cycle_journals_the_end_of_the_peak_once_and_heats_again(
+    f_peak_cycle: RunHeatingCycleUseCase,
+    f_thermostat: FloorThermostatStub,
+    f_events: list[DomainEvent],
+) -> None:
+    f_peak_cycle.execute(_at(MORNING))
+    f_peak_cycle.execute(_at(MORNING + MINUTE))
+    f_peak_cycle.execute(_at(AFTER_THE_PEAK))
+
+    assert (f_thermostat.commands, f_events[2:]) == (
+        [('setpoint', Decimal('18.0')), ('setpoint', Decimal('28.0'))],
+        [PeakFloorHoldEnded(live=True, occurred_at=AFTER_THE_PEAK), _issued('kitchen', '28.0', AFTER_THE_PEAK)],
+    )
+
+
+@pytest.mark.parametrize('f_peak_cycle', [True], indirect=True)
+def test_cycle_holds_no_floor_through_the_peak_on_an_untrusted_clock(
+    f_peak_cycle: RunHeatingCycleUseCase,
+    f_thermostat: FloorThermostatStub,
+    f_events: list[DomainEvent],
+) -> None:
+    f_peak_cycle.execute(_at(MORNING, clock_trusted=False))
+
+    assert (f_thermostat.commands, f_events) == (
+        [('setpoint', Decimal('28.0'))],
+        [_issued('kitchen', '28.0', MORNING)],
+    )

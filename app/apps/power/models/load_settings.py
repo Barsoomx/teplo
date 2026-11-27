@@ -2,12 +2,26 @@ from decimal import Decimal
 
 from django.core.validators import MaxValueValidator, MinValueValidator
 from django.db import models
+from django.utils.translation import gettext_lazy
 
-from apps.power.domain.load_config import AMPS_MAX, BASE_AMPS_MIN, ESTIMATE_BASE_AMPS, SECONDS_MAX, SECONDS_MIN
+from apps.power.domain.load_config import (
+    AMPS_MAX,
+    BASE_AMPS_MIN,
+    ESTIMATE_BASE_AMPS,
+    NOMINAL_VOLTAGE,
+    SECONDS_MAX,
+    SECONDS_MIN,
+    VOLTAGE_MAX,
+    VOLTAGE_MIN,
+)
 from apps.power.domain.loads import MEASURED_PHASES
 from apps.power.models.load import AMPS_VALIDATORS
 
 SECONDS_VALIDATORS = [MinValueValidator(SECONDS_MIN), MaxValueValidator(SECONDS_MAX)]
+NOMINAL_VOLTAGE_HELP = gettext_lazy(
+    'The voltage the energy meter counts every minute of current at, as the clamps measure current only; '
+    'the days it has rolled up are counted again with a new voltage',
+)
 ESTIMATED_PHASE_CHOICES = [('', '—'), *((phase.value, phase.value) for phase in MEASURED_PHASES)]
 
 
@@ -56,6 +70,14 @@ class LoadSettings(models.Model):
         default=ESTIMATE_BASE_AMPS,
         db_default=ESTIMATE_BASE_AMPS,
         validators=[MinValueValidator(BASE_AMPS_MIN), MaxValueValidator(AMPS_MAX)],
+    )
+    nominal_voltage = models.DecimalField(
+        max_digits=4,
+        decimal_places=1,
+        default=NOMINAL_VOLTAGE,
+        db_default=NOMINAL_VOLTAGE,
+        validators=[MinValueValidator(VOLTAGE_MIN), MaxValueValidator(VOLTAGE_MAX)],
+        help_text=NOMINAL_VOLTAGE_HELP,
     )
     updated_at = models.DateTimeField(auto_now=True)
 

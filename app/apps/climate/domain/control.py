@@ -15,3 +15,4 @@ class ClimateControl:
 @dataclass(frozen=True, kw_only=True)
 class ClimateGates:
     manual_hold_live: bool
+    peak_floor_hold_live: bool = False

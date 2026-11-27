@@ -89,6 +89,8 @@ from apps.power.services.outage_overloads import OutageOverloads
 from apps.presence.domain.occupancy import Occupancy
 from apps.system.domain.clock import ClockStatus, ClockStatusCode
 from apps.system.stubs import ClockStub
+from apps.tariffs.factories import TariffPeakFactory, TariffScheduleFactory
+from apps.tariffs.repositories.tariff_schedule import TariffScheduleRepository
 from apps.telemetry.factories import JournalEntryFactory
 from apps.telemetry.repositories.journal import JournalRepository
 
@@ -190,6 +192,7 @@ def _intents(book: ControlBook, occupancy: dict[str, Occupancy] | None = None) -
         gates=ClimateSettingsRepository(),
         book=book,
         occupancy=OccupancyStoreStub(occupancy={} if occupancy is None else occupancy),
+        peaks=TariffScheduleRepository(),
     )
 
 
@@ -1995,3 +1998,43 @@ def test_room_with_presence_sources_shows_its_occupancy_and_whether_it_follows_i
         False,
         ['bedroom', 'office'],
     )
+
+
+@pytest.fixture
+def f_peak_use_case(request: pytest.FixtureRequest) -> GetPanelOverviewUseCase:
+    ClimateSettingsFactory.create(peak_floor_hold_live=request.param)
+    schedule = TariffScheduleFactory.create(valid_from=MORNING - timedelta(days=30))
+    TariffPeakFactory.create(schedule=schedule, start=time(6), end=time(10))
+    _zone('kitchen', 'Кухня', live_control=True)
+    _zone('hallway', 'Прихожая', live_control=True, boost_until=MORNING + timedelta(hours=1))
+    return _use_case(TemperatureStateStore(unavailable_after=timedelta(minutes=10)), ControlBook())
+
+
+@pytest.mark.parametrize(
+    ('f_peak_use_case', 'expected'),
+    [
+        (
+            True,
+            [
+                ('kitchen', MORNING.replace(hour=10), True, Decimal('18.0')),
+                ('hallway', None, False, Decimal('30.0')),
+            ],
+        ),
+        (
+            False,
+            [
+                ('kitchen', MORNING.replace(hour=10), False, Decimal('28.0')),
+                ('hallway', None, False, Decimal('30.0')),
+            ],
+        ),
+    ],
+    ids=['live', 'watching'],
+    indirect=['f_peak_use_case'],
+)
+def test_overview_names_the_floors_that_wait_out_the_t1_peak(
+    f_peak_use_case: GetPanelOverviewUseCase,
+    expected: list[tuple[str, datetime | None, bool, Decimal]],
+) -> None:
+    output = f_peak_use_case.execute(GetPanelOverviewInputDTO(now=MORNING))
+
+    assert [(zone.slug, zone.peak_until, zone.peak_live, zone.target_setpoint) for zone in output.zones] == expected

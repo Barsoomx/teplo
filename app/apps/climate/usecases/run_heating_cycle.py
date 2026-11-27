@@ -17,6 +17,8 @@ from apps.climate.domain.events import (
     BackupHeatDryRun,
     ExternalHeatEnded,
     ExternalHeatStarted,
+    PeakFloorHoldEnded,
+    PeakFloorHoldStarted,
     ZoneCommandFailed,
     ZoneCommandIssued,
     ZoneMorningRejected,
@@ -34,6 +36,7 @@ from apps.climate.domain.memory import ZoneMemory, fenced
 from apps.climate.domain.modes import COMMAND_SENT, ZoneCycleOutcome
 from apps.climate.domain.morning_cap import morning_rate_cap
 from apps.climate.domain.observation import StopWatch
+from apps.climate.domain.peak_hold import PeakHold
 from apps.climate.domain.ports import LoadGate, WriteGate, ZoneLearningStore, ZoneStore
 from apps.climate.domain.room_climate import RoomClimateSettings
 from apps.climate.domain.room_intent import RoomIntents
@@ -152,6 +155,7 @@ class RunHeatingCycleUseCase(BaseUseCase[RunHeatingCycleInputDTO, RunHeatingCycl
         backed_up = self._run_backup(intents.rooms, zones, now)
         heated = self._watch_fires(intents, zones, moment=input_dto.monotonic, now=now)
         zone_intents = {zone.slug: intents.zone_intent(zone, backed_up=backed_up, heated=heated) for zone in zones}
+        self._note_peak(intents.peak, zone_intents, now)
         cycle = CycleConditions(
             now=now,
             clock_trusted=input_dto.clock_trusted,
@@ -249,6 +253,29 @@ class RunHeatingCycleUseCase(BaseUseCase[RunHeatingCycleInputDTO, RunHeatingCycl
                 setpoint=zone.setpoints.comfort,
                 occurred_at=now,
             ),
+        )
+
+    def _note_peak(self, peak: PeakHold | None, zone_intents: dict[str, ZoneIntent], now: datetime) -> None:
+        previous = self._book.peak()
+        self._book.remember_peak(peak)
+        if peak == previous:
+            return
+
+        if peak is None:
+            live = previous is not None and previous.live
+            logger.info('peak_floor_hold_ended', live=live)
+            self._event_store.add_event(PeakFloorHoldEnded(live=live, occurred_at=now))
+            return
+
+        zones = tuple(sorted(slug for slug, intent in zone_intents.items() if intent.peak is not None))
+        logger.info(
+            'peak_floor_hold_started',
+            until=peak.until.isoformat(),
+            live=peak.live,
+            zones=list(zones),
+        )
+        self._event_store.add_event(
+            PeakFloorHoldStarted(until=peak.until, live=peak.live, zones=zones, occurred_at=now)
         )
 
     def _watch_fires(

@@ -6,4 +6,5 @@
   {% include 'panel/_zones.html' %}
 </section>
 {% include 'panel/_phases.html' %}
+<div class="energy-slot" hx-get="{% url 'panel:energy-card' %}" hx-trigger="load" hx-swap="outerHTML"></div>
 {% endblock %}

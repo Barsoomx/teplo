@@ -25,8 +25,11 @@ from apps.devices.services.state_store import (
     TemperatureStateStore,
     ThermostatStateStore,
 )
+from apps.power.domain.estimate import EstimateMean
+from apps.power.domain.loads import LoadPhase
 from apps.telemetry.domain.samples import SampleValue
 from apps.telemetry.services.sample_buffer import SampleBuffer
+from apps.telemetry.stubs import PhaseEstimatesStub
 from apps.telemetry.usecases.capture_samples import (
     CaptureSamplesInputDTO,
     CaptureSamplesOutputDTO,
@@ -125,6 +128,7 @@ def f_use_case(
         phase_meter_store=f_phase_meter_store,
         climate_unit_store=climate_unit_store,
         presence_store=PresenceStore(unavailable_after=timedelta(minutes=10)),
+        estimates=PhaseEstimatesStub(estimates=()),
         buffer=f_buffer,
     )
 
@@ -163,6 +167,7 @@ def f_sensor_use_case(
         phase_meter_store=f_phase_meter_store,
         climate_unit_store=ClimateUnitStateStore(unavailable_after=timedelta(minutes=10), clock=clock),
         presence_store=PresenceStore(unavailable_after=timedelta(minutes=10), clock=clock),
+        estimates=PhaseEstimatesStub(estimates=()),
         buffer=f_buffer,
     )
 
@@ -193,6 +198,7 @@ def f_silent_meter_use_case(
         phase_meter_store=f_phase_meter_store,
         climate_unit_store=ClimateUnitStateStore(unavailable_after=timedelta(minutes=10), clock=clock),
         presence_store=PresenceStore(unavailable_after=timedelta(minutes=10), clock=clock),
+        estimates=PhaseEstimatesStub(estimates=()),
         buffer=f_buffer,
     )
 
@@ -222,6 +228,7 @@ def f_presence_use_case(f_buffer: SampleBuffer, clock: MonotonicClockStub) -> Ca
         ),
         climate_unit_store=ClimateUnitStateStore(unavailable_after=timedelta(minutes=10), clock=clock),
         presence_store=store,
+        estimates=PhaseEstimatesStub(estimates=()),
         buffer=f_buffer,
     )
 
@@ -302,4 +309,37 @@ def test_capture_samples_whether_an_available_presence_source_saw_someone_in_the
             SampleValue(metric='presence', subject='presence-bedroom', value=0.0, recorded_at=NOW),
             SampleValue(metric='presence', subject='presence-office', value=0.0, recorded_at=NOW),
         ],
+    )
+
+
+@pytest.fixture
+def f_estimate_use_case(f_buffer: SampleBuffer, clock: MonotonicClockStub) -> CaptureSamplesUseCase:
+    return CaptureSamplesUseCase(
+        devices=DeviceRepository(),
+        thermostat_store=ThermostatStateStore(unavailable_after=timedelta(minutes=10), clock=clock),
+        plug_store=PlugStateStore(unavailable_after=timedelta(minutes=10), clock=clock),
+        temperature_store=TemperatureStateStore(unavailable_after=timedelta(minutes=10), clock=clock),
+        phase_meter_store=PhaseMeterStore(
+            stale_after=timedelta(seconds=10),
+            unavailable_after=timedelta(minutes=10),
+            clock=clock,
+        ),
+        climate_unit_store=ClimateUnitStateStore(unavailable_after=timedelta(minutes=10), clock=clock),
+        presence_store=PresenceStore(unavailable_after=timedelta(minutes=10), clock=clock),
+        estimates=PhaseEstimatesStub(estimates=(EstimateMean(phase=LoadPhase.L2, amps=Decimal('8.37')),)),
+        buffer=f_buffer,
+    )
+
+
+def test_capture_buffers_the_mean_estimate_of_the_phase_without_a_clamp_once(
+    f_estimate_use_case: CaptureSamplesUseCase,
+    f_buffer: SampleBuffer,
+) -> None:
+    f_estimate_use_case.execute(CaptureSamplesInputDTO(now=NOW))
+    first = f_buffer.drain()
+    f_estimate_use_case.execute(CaptureSamplesInputDTO(now=NEXT_CAPTURE))
+
+    assert (first, f_buffer.drain()) == (
+        [SampleValue(metric='phase_current_estimate', subject='l2', value=8.37, recorded_at=NOW)],
+        [],
     )

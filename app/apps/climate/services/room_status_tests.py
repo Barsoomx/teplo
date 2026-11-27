@@ -27,6 +27,7 @@ from apps.devices.models import Device
 from apps.devices.services.state_store import ClimateUnitStateStore, TemperatureStateStore, ThermostatStateStore
 from apps.house.factories import FloorFactory, RoomFactory
 from apps.presence.domain.occupancy import Occupancy
+from apps.tariffs.repositories.tariff_schedule import TariffScheduleRepository
 
 pytestmark = pytest.mark.django_db
 
@@ -60,6 +61,7 @@ def _reader(
             gates=ClimateSettingsRepository(),
             book=ControlBook(),
             occupancy=OccupancyStoreStub(occupancy={} if occupancy is None else occupancy),
+            peaks=TariffScheduleRepository(),
         ),
         temperatures=temperatures,
         thermostats=thermostats,

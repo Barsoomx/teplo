@@ -23,6 +23,7 @@
     <nav class="nav" aria-label="{% translate 'Sections' %}">
       <a class="nav-link" href="{% url 'panel:schedule' %}"{% if section == 'schedule' %} aria-current="page"{% endif %}>{% icon 'calendar' %}<span class="nav-label">{% translate 'Schedule' %}</span></a>
       <a class="nav-link" href="{% url 'panel:settings' %}"{% if section == 'settings' %} aria-current="page"{% endif %}>{% icon 'settings-2' %}<span class="nav-label">{% translate 'Settings' %}</span></a>
+      <a class="nav-link" href="{% url 'panel:energy' %}"{% if section == 'energy' %} aria-current="page"{% endif %}>{% icon 'zap' %}<span class="nav-label">{% translate 'Electricity' %}</span></a>
       <a class="nav-link" href="{% url 'panel:journal' %}"{% if section == 'journal' %} aria-current="page"{% endif %}>{% icon 'scroll-text' %}<span class="nav-label">{% translate 'Journal' %}</span></a>
       <form class="nav-form" method="post" action="{% url 'panel:logout' %}">{% csrf_token %}<button class="nav-link" type="submit">{% icon 'log-out' %}<span class="nav-label">{% translate 'Log out' %}</span></button></form>
     </nav>

@@ -6,6 +6,7 @@ from decimal import Decimal
 from apps.climate.domain.air_policy import resolve_air_target
 from apps.climate.domain.floor_policy import ThermostatTarget, decide_floor_target
 from apps.climate.domain.modes import ScheduleMode
+from apps.climate.domain.peak_hold import PeakHold
 from apps.climate.domain.schedule import resolve_mode
 from apps.climate.domain.zone import ZoneSettings
 
@@ -28,6 +29,11 @@ class ZoneIntent:
     backup: bool
     learns: bool
     hands_off: bool = False
+    peak: PeakHold | None = None
+
+    @property
+    def peak_held(self) -> bool:
+        return self.peak is not None and self.peak.live
 
 
 NO_INTENT = ZoneIntent(forced=(), backup=False, learns=True)

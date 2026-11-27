@@ -14,6 +14,7 @@ from apps.climate.domain.memory import ZoneMemory
 from apps.climate.domain.modes import AirState, ControlPath, ScheduleMode, ZoneCycleOutcome, ZoneKind
 from apps.climate.domain.observation import StopWatch
 from apps.climate.domain.optimal_start import OptimalStartSettings, PreheatStart
+from apps.climate.domain.peak_hold import PeakHold
 from apps.climate.domain.sensors import ClimateSensors
 from apps.climate.domain.zone import AirTargets, ComfortWindow, FloorSetpoints, ZoneSettings
 from apps.climate.domain.zone_cycle import (
@@ -60,6 +61,7 @@ COMFORT = ThermostatTarget(power=True, setpoint=Decimal('28.0'))
 HEAT = ThermostatTarget(power=True, setpoint=Decimal('29.0'))
 IDLE = ThermostatTarget(power=True, setpoint=Decimal('18.0'))
 BOOST = ThermostatTarget(power=True, setpoint=Decimal('30.0'))
+PEAK_ENDS = datetime(2026, 11, 2, 10, 0, tzinfo=MOSCOW)
 
 
 def _cycle(now: datetime, *, clock_trusted: bool = True) -> CycleConditions:
@@ -87,6 +89,10 @@ def _forced(target: str, *, beneath: str = '22.0', backup: bool = False) -> Zone
         backup=backup,
         learns=False,
     )
+
+
+def _peak(*, live: bool = True, backup: bool = False) -> ZoneIntent:
+    return ZoneIntent(forced=(), backup=backup, learns=not live, peak=PeakHold(until=PEAK_ENDS, live=live))
 
 
 def _follow(
@@ -1187,3 +1193,121 @@ def test_zone_keeps_the_reset_count_of_its_learning_through_a_cycle(
     follow_up = _follow(f_live_zone, f_reset_memory, _conditions('21.5'), _cycle(MORNING), outcome)
 
     assert follow_up.memory.resets == 2
+
+
+@pytest.mark.parametrize(
+    ('intent', 'target'),
+    [(_peak(), IDLE), (_peak(live=False), ThermostatTarget(power=True, setpoint=Decimal('22.0')))],
+    ids=['live_hold_keeps_the_idle_floor_setpoint', 'watched_hold_keeps_the_night_setpoint'],
+)
+def test_peak_hold_keeps_a_floor_mode_zone_at_its_idle_floor_setpoint(
+    f_floor_zone: ZoneSettings,
+    intent: ZoneIntent,
+    target: ThermostatTarget,
+) -> None:
+    decision = decide_zone(f_floor_zone, ZoneMemory(), _conditions(None, intent=intent), _cycle(NIGHT))
+
+    assert (decision.mode, decision.target) == (ScheduleMode.NIGHT, target)
+
+
+def test_peak_hold_keeps_a_heating_air_zone_at_its_idle_floor_setpoint(f_live_zone: ZoneSettings) -> None:
+    decision = decide_zone(f_live_zone, ZoneMemory(), _conditions('21.5', intent=_peak()), _cycle(MORNING))
+
+    plan = decision.plan
+    assert (decision.path, decision.mode, decision.target, None if plan is None else plan.state) == (
+        ControlPath.AIR,
+        ScheduleMode.COMFORT,
+        IDLE,
+        AirState.HEAT,
+    )
+
+
+def test_peak_hold_leaves_a_zone_with_heating_off_switched_off(f_floor_zone: ZoneSettings) -> None:
+    zone = replace(f_floor_zone, heating_enabled=False)
+
+    decision = decide_zone(zone, ZoneMemory(), _conditions(None, intent=_peak()), _cycle(NIGHT))
+
+    assert decision.target == ThermostatTarget(power=False, setpoint=None)
+
+
+def test_backup_heat_still_raises_a_floor_the_peak_holds(f_floor_zone: ZoneSettings) -> None:
+    decision = decide_zone(f_floor_zone, ZoneMemory(), _conditions(None, intent=_peak(backup=True)), _cycle(NIGHT))
+
+    assert decision.target == COMFORT
+
+
+def test_peak_hold_reaches_the_would_be_target_of_air_mode_in_dry_run(f_zone: ZoneSettings) -> None:
+    follow_up = _follow(
+        f_zone, ZoneMemory(), _conditions('21.5', intent=_peak()), _cycle(MORNING), ZoneCycleOutcome.DRY_RUN
+    )
+
+    journaled = follow_up.air_dry_run
+    assert (None if journaled is None else (journaled.state, journaled.setpoint), follow_up.memory.would_be_target) == (
+        (AirState.HEAT, Decimal('18.0')),
+        IDLE,
+    )
+
+
+def test_peak_hold_withholds_the_morning_a_preheat_would_start(f_zone: ZoneSettings) -> None:
+    memory = ZoneMemory(path=ControlPath.AIR_DRY_RUN, mode=ScheduleMode.NIGHT)
+
+    follow_up = _follow(
+        f_zone, memory, _conditions('20.0', intent=_peak()), _cycle(FIXED_START), ZoneCycleOutcome.APPLIED
+    )
+
+    assert (follow_up.memory.mode, follow_up.memory.morning, follow_up.morning) == (ScheduleMode.PREHEAT, None, None)
+
+
+def test_peak_hold_drops_a_morning_in_progress(f_zone: ZoneSettings, f_morning: Morning) -> None:
+    memory = ZoneMemory(path=ControlPath.AIR_DRY_RUN, mode=ScheduleMode.PREHEAT, morning=f_morning)
+
+    follow_up = _follow(
+        f_zone,
+        memory,
+        _conditions('20.4', intent=_peak()),
+        _cycle(FIXED_START + timedelta(hours=1)),
+        ZoneCycleOutcome.APPLIED,
+    )
+
+    assert (follow_up.morning, follow_up.memory.morning) == (None, None)
+
+
+def test_preheat_that_ran_into_the_peak_starts_no_morning_when_the_peak_ends(f_zone: ZoneSettings) -> None:
+    memory = ZoneMemory(path=ControlPath.AIR_DRY_RUN, mode=ScheduleMode.PREHEAT, preheated_for=COMFORT_AT)
+
+    follow_up = _follow(
+        f_zone,
+        memory,
+        _conditions('20.4'),
+        _cycle(FIXED_START + timedelta(hours=1)),
+        ZoneCycleOutcome.APPLIED,
+    )
+
+    assert (follow_up.memory.morning, follow_up.morning) == (None, None)
+
+
+def test_stop_of_heat_the_peak_causes_starts_no_early_stop_watch(
+    f_live_zone: ZoneSettings,
+    f_heating_memory: ZoneMemory,
+) -> None:
+    follow_up = _follow(
+        f_live_zone,
+        f_heating_memory,
+        _conditions('21.9', intent=_peak()),
+        _cycle(MORNING),
+        ZoneCycleOutcome.APPLIED,
+    )
+
+    assert (follow_up.memory.air_state, follow_up.memory.stop, follow_up.stop) == (AirState.IDLE, None, None)
+
+
+def test_peak_hold_drops_an_early_stop_watch(f_live_zone: ZoneSettings, f_watched_memory: ZoneMemory) -> None:
+    follow_up = _follow(
+        f_live_zone,
+        f_watched_memory,
+        _conditions('21.9', intent=_peak()),
+        _cycle(MORNING + timedelta(minutes=30)),
+        ZoneCycleOutcome.UNCHANGED,
+    )
+
+    assert (follow_up.memory.stop, follow_up.stop) == (None, None)

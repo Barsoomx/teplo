@@ -30,6 +30,7 @@ INSTALLED_APPS = [
     'apps.climate',
     'apps.presence',
     'apps.power',
+    'apps.tariffs',
     'apps.telemetry',
     'apps.notifications',
     'apps.panel',

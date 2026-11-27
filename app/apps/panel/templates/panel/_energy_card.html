@@ -1,0 +1,10 @@
+{% load i18n panel_format %}<section class="energy-card" aria-labelledby="energy-card-title">
+  <a class="energy-card-link" href="{% url 'panel:energy' %}">
+    <h2 class="energy-card-title" id="energy-card-title">{% icon 'zap' %}<span>{% translate 'Electricity' %}</span></h2>
+    {% if energy.since %}
+    <p class="energy-card-text">{% blocktranslate with day=energy.since.reading.taken_at|date:'j E' cost=energy.since.shown.cost|floatformat:'0g' %}Since {{ day }}: {{ cost }} ₽{% endblocktranslate %}{% if energy.forecast %} · {% blocktranslate with cost=energy.forecast.amount.cost|floatformat:'0g' %}forecast for the month {{ cost }} ₽{% endblocktranslate %}{% endif %}</p>
+    {% else %}
+    <p class="energy-card-text">{% translate 'Enter the meter readings to count the month' %}</p>
+    {% endif %}
+  </a>
+</section>

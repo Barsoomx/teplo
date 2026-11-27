@@ -42,6 +42,7 @@ from apps.presence.usecases.track_occupancy import TrackOccupancyInputDTO, Track
 from apps.system.services.boot_id import BootIdReader
 from apps.system.services.clock_trust import clock_trust_source, read_clock
 from apps.system.services.uptime import UptimeReader
+from apps.tariffs.usecases.roll_up_energy import RollUpEnergyInputDTO, RollUpEnergyUseCase
 from apps.telemetry.usecases.capture_samples import CaptureSamplesInputDTO, CaptureSamplesUseCase
 from apps.telemetry.usecases.flush_samples import FlushSamplesInputDTO, FlushSamplesUseCase
 from apps.telemetry.usecases.journal_startup import JournalStartupInputDTO, JournalStartupUseCase
@@ -88,6 +89,12 @@ def teplo_jobs() -> tuple[PeriodicJob, ...]:
             delay=timedelta(seconds=30),
         ),
         PeriodicJob(name='flush_samples', interval=timedelta(minutes=5), action=flush_samples),
+        PeriodicJob(
+            name='roll_up_energy',
+            interval=timedelta(minutes=15),
+            action=roll_up_energy,
+            delay=timedelta(minutes=2),
+        ),
         PeriodicJob(name='evaluate_alerts', interval=timedelta(minutes=1), action=evaluate_alerts),
         PeriodicJob(name='report_outages', interval=timedelta(minutes=1), action=report_outages),
         PeriodicJob(name='deliver_alerts', interval=timedelta(minutes=1), action=deliver_alerts),
@@ -178,6 +185,10 @@ def run_source_cycle() -> object:
 
 def flush_samples() -> object:
     return FlushSamplesUseCase.init().execute(FlushSamplesInputDTO())
+
+
+def roll_up_energy() -> object:
+    return RollUpEnergyUseCase.init().execute(RollUpEnergyInputDTO(now=timezone.now()))
 
 
 def evaluate_alerts() -> object:

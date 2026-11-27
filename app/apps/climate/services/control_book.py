@@ -6,6 +6,7 @@ from datetime import timedelta
 from apps.climate.domain.external_heat import FireWatch
 from apps.climate.domain.fast_source import SourceTarget
 from apps.climate.domain.memory import ZoneMemory
+from apps.climate.domain.peak_hold import PeakHold
 
 
 class ControlBook:
@@ -19,6 +20,7 @@ class ControlBook:
         self._lockouts: dict[str, bool] = {}
         self._rooms_without_climate: set[str] = set()
         self._air_lost_at: dict[str, float] = {}
+        self._peak: PeakHold | None = None
         self._lock = threading.Lock()
 
     def zone(self, slug: str) -> ZoneMemory:
@@ -28,6 +30,14 @@ class ControlBook:
     def remember_zone(self, slug: str, memory: ZoneMemory) -> None:
         with self._lock:
             self._zones[slug] = memory
+
+    def peak(self) -> PeakHold | None:
+        with self._lock:
+            return self._peak
+
+    def remember_peak(self, peak: PeakHold | None) -> None:
+        with self._lock:
+            self._peak = peak
 
     def backup_active(self, room: str) -> bool:
         with self._lock:

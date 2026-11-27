@@ -47,6 +47,10 @@ class ClimateGatesStore(Protocol):
     def gates(self) -> ClimateGates: ...
 
 
+class PeakStore(Protocol):
+    def peak_until(self, now: datetime) -> datetime | None: ...
+
+
 class ClimateSensorsStore(Protocol):
     def sensors(self) -> ClimateSensors: ...
 

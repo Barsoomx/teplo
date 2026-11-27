@@ -6,6 +6,7 @@
       {% if zone.air %}<span class="chip path path-{{ zone.path }}">{% if zone.path == 'air' %}{% translate 'Air mode' %}{% elif zone.path == 'air_dry_run' %}{% translate 'Air mode: watching' %}{% else %}{% translate 'Floor mode' %}{% endif %}</span>{% endif %}
       {% if overview.dry_run or not zone.live_control %}<span class="chip observe">{% icon 'eye' %}{% translate 'Watching' %}</span>{% endif %}
       {% if zone.manual_until %}<span class="chip intent hands-off">{% icon 'clock' %}{% with time=zone.manual_until|time:'H:i' day=zone.manual_until|day_word %}{% blocktranslate %}Changed on the thermostat: teplo leaves it alone until {{ time }}{% endblocktranslate %}{% if day %} {{ day }}{% endif %}{% endwith %}</span>{% endif %}
+      {% if zone.peak_until %}<span class="chip intent peak">{% icon 'zap' %}{% with time=zone.peak_until|time:'H:i' %}{% if zone.peak_live %}{% blocktranslate %}T1 peak: the floor waits until {{ time }}{% endblocktranslate %}{% else %}{% blocktranslate %}T1 peak until {{ time }}: watching{% endblocktranslate %}{% endif %}{% endwith %}</span>{% endif %}
     </p>
   </header>
   <div class="readout">

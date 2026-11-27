@@ -1139,3 +1139,45 @@ def test_dashboard_shows_a_room_s_occupancy_and_the_source_that_lost_its_connect
         m_occupancy_overview_use_case.init.call_count,
         m_phases_use_case.init.call_count,
     ) == (True, True, True, watching, True, True, 1, 1)
+
+
+@pytest.fixture
+def m_peak_overview_use_case(
+    request: pytest.FixtureRequest,
+    panel_overview: GetPanelOverviewOutputDTO,
+) -> Iterator[MagicMock]:
+    kitchen = replace(
+        panel_overview.zones[0],
+        peak_until=datetime(2026, 11, 4, 10, 0, tzinfo=MOSCOW),
+        peak_live=request.param,
+    )
+    with mock.patch('apps.panel.views.dashboard.GetPanelOverviewUseCase') as use_case:
+        use_case.init.return_value.execute.return_value = replace(
+            panel_overview,
+            zones=(kitchen,),
+            unplaced_zones=(kitchen,),
+        )
+        yield use_case
+
+
+@pytest.mark.parametrize(
+    ('m_peak_overview_use_case', 'chip'),
+    [(True, 'Пик Т1: пол ждёт до 10:00'), (False, 'Пик Т1 до 10:00: наблюдение')],
+    ids=['live', 'watching'],
+    indirect=['m_peak_overview_use_case'],
+)
+def test_dashboard_marks_a_floor_that_waits_out_the_t1_peak_and_loads_the_energy_card(
+    f_russian_client: Client,
+    m_peak_overview_use_case: MagicMock,
+    m_phases_use_case: MagicMock,
+    chip: str,
+) -> None:
+    response = f_russian_client.get('/')
+
+    content = response.content.decode()
+    assert (
+        chip in content,
+        'hx-get="/energy/card/" hx-trigger="load"' in content,
+        m_peak_overview_use_case.init.call_count,
+        m_phases_use_case.init.call_count,
+    ) == (True, True, 1, 1)

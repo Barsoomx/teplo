@@ -1,13 +1,13 @@
 from collections.abc import Callable, Mapping
 from datetime import datetime, timedelta
-from decimal import Decimal, InvalidOperation
+from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 
 from django import template
 from django.template.defaultfilters import floatformat
 from django.templatetags.static import static
 from django.utils import timezone
 from django.utils.dates import WEEKDAYS, WEEKDAYS_ABBR
-from django.utils.formats import date_format
+from django.utils.formats import date_format, number_format
 from django.utils.functional import Promise
 from django.utils.html import format_html
 from django.utils.safestring import SafeString
@@ -218,6 +218,13 @@ NOBODY_SEEN = gettext_lazy('%(name)s: nobody seen')
 PRESENCE_NO_CONNECTION = gettext_lazy('%(name)s: no connection')
 OCCUPANCY_SOURCES_SEPARATOR = ' · '
 FROM_TELEGRAM = gettext_lazy('From Telegram')
+WHOLE = Decimal(1)
+PEAK_HOLD_STARTED = gettext_lazy('Floors wait for the T1 peak to end at %(time)s')
+PEAK_HOLD_WOULD_START = gettext_lazy('Floors would wait for the T1 peak to end at %(time)s')
+PEAK_HOLD_ENDED = gettext_lazy('The T1 peak is over, the floors heat again')
+PEAK_HOLD_WOULD_END = gettext_lazy('The T1 peak is over')
+PEAK_HOLD_WATCHED = gettext_lazy('Watching: the floors heat as usual')
+METER_READING_RECORDED = gettext_lazy('Meter readings of %(moment)s: T1 %(t1)s kWh, T2 %(t2)s kWh')
 FIREPLACE_MARKED = gettext_lazy('%(name)s: lit until %(time)s')
 FIREPLACE_MARK_CLEARED = gettext_lazy('%(name)s: out')
 EXTERNAL_HEAT_STARTED = gettext_lazy('%(name)s: looks like the fireplace is lit (+%(rate)s°/h)')
@@ -631,6 +638,49 @@ def fireplace_mark_text(entry: TimelineEntry) -> str:
         return _unknown_event(entry)
 
     return str(FIREPLACE_MARKED) % {'name': name, 'time': moment}
+
+
+@register.filter
+def peak_hold_text(entry: TimelineEntry) -> str:
+    live = entry.payload.get('live') is True
+    if entry.kind == 'peak_floor_hold_ended':
+        return str(PEAK_HOLD_ENDED if live else PEAK_HOLD_WOULD_END)
+
+    time = _journaled_time(entry.payload.get('until'))
+    if time is None:
+        return _unknown_event(entry)
+
+    return str(PEAK_HOLD_STARTED if live else PEAK_HOLD_WOULD_START) % {'time': time}
+
+
+@register.filter
+def peak_hold_note(entry: TimelineEntry) -> str:
+    return '' if entry.payload.get('live') is True else str(PEAK_HOLD_WATCHED)
+
+
+@register.filter
+def meter_reading_text(entry: TimelineEntry) -> str:
+    moment = _journaled_datetime(entry.payload.get('taken_at'))
+    t1 = _decimal(entry.payload.get('t1_kwh'))
+    t2 = _decimal(entry.payload.get('t2_kwh'))
+    if moment is None or t1 is None or t2 is None:
+        return _unknown_event(entry)
+
+    return str(METER_READING_RECORDED) % {
+        'moment': date_format(timezone.localtime(moment), 'j E H:i'),
+        't1': kwh_text(t1),
+        't2': kwh_text(t2),
+    }
+
+
+@register.filter
+def kwh_text(value: Decimal) -> str:
+    return number_format(value, decimal_pos=3, force_grouping=True)
+
+
+@register.filter
+def percent_text(value: Decimal) -> str:
+    return number_format((value * 100).quantize(WHOLE, rounding=ROUND_HALF_UP), decimal_pos=0)
 
 
 @register.filter
@@ -1157,6 +1207,31 @@ def _change_pair(value: object) -> tuple[object, object] | None:
         return None
 
     return value[0], value[1]
+
+
+def _journaled_datetime(value: object) -> datetime | None:
+    if not isinstance(value, str):
+        return None
+
+    try:
+        return datetime.fromisoformat(value)
+    except ValueError:
+        return None
+
+
+def _journaled_time(value: object) -> str | None:
+    moment = _journaled_datetime(value)
+    return None if moment is None else timezone.localtime(moment).strftime('%H:%M')
+
+
+def _decimal(value: object) -> Decimal | None:
+    if not isinstance(value, str | int | float) or isinstance(value, bool):
+        return None
+
+    try:
+        return Decimal(str(value))
+    except InvalidOperation:
+        return None
 
 
 def _journaled_moment(value: object) -> str | None:

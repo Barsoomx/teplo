@@ -22,6 +22,7 @@ from apps.climate.domain.observation import (
     observe_stop,
     start_stop_watch,
 )
+from apps.climate.domain.peak_hold import peak_held_target
 from apps.climate.domain.write_guard import write_allowed
 from apps.climate.domain.zone import ZoneSettings
 from apps.climate.domain.zone_intent import ZoneIntent, decide_floor_mode, forced_air_mode
@@ -78,7 +79,9 @@ def decide_zone(
     else:
         floor = decide_floor_mode(zone, forced, cycle.now, clock_trusted=cycle.clock_trusted)
         mode, target = floor.mode, floor.target
-    return ZoneDecision(path=path, plan=plan, mode=mode, target=_backed_up(zone, target, conditions))
+    return ZoneDecision(
+        path=path, plan=plan, mode=mode, target=_backed_up(zone, _peak_held(zone, target, conditions), conditions)
+    )
 
 
 def follow_zone(
@@ -203,6 +206,10 @@ def _plan(
     )
 
 
+def _peak_held(zone: ZoneSettings, target: ThermostatTarget, conditions: ZoneConditions) -> ThermostatTarget:
+    return peak_held_target(zone, target, conditions.intent.peak)
+
+
 def _backed_up(zone: ZoneSettings, target: ThermostatTarget, conditions: ZoneConditions) -> ThermostatTarget:
     return apply_backup_heat(target, zone.setpoints) if conditions.intent.backup else target
 
@@ -270,7 +277,7 @@ def _follow_air_dry_run(
     cycle: CycleConditions,
 ) -> ZoneFollowUp:
     follow_up = replace(follow_up, optimal_start=_optimal_start(zone, memory, plan, cycle.now))
-    target = _backed_up(zone, plan.thermostat, conditions)
+    target = _backed_up(zone, _peak_held(zone, plan.thermostat, conditions), conditions)
     if outcome is ZoneCycleOutcome.DEVICE_UNAVAILABLE:
         return hold_air_dry_run(follow_up, memory)
 
