@@ -3,6 +3,7 @@ from datetime import date, datetime
 from apps.tariffs.domain.energy import MinuteSample, PhasePlan
 from apps.tariffs.domain.meter import MeterReadingDraft, MeterReadingRecord
 from apps.tariffs.domain.ports import EnergyDayRecord
+from apps.tariffs.domain.report import ReportSchedule
 from apps.tariffs.domain.tariff import TariffBook
 
 
@@ -96,3 +97,19 @@ class MeterReadingStoreStub:
 
     def delete(self, reading_id: int) -> None:
         self._readings = [stored for stored in self._readings if stored.id != reading_id]
+
+
+class EnergyReportStoreStub:
+    def __init__(self, schedule: ReportSchedule) -> None:
+        self._schedule = schedule
+        self._marked: list[date] = []
+
+    @property
+    def marked(self) -> list[date]:
+        return self._marked
+
+    def schedule(self) -> ReportSchedule:
+        return self._schedule
+
+    def mark_reported(self, on: date) -> None:
+        self._marked.append(on)

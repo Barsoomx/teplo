@@ -1,5 +1,5 @@
 from collections.abc import Iterator
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from decimal import Decimal
 
 import pytest
@@ -9,9 +9,17 @@ from apps.devices.domain.kinds import DeviceKind
 from apps.notifications.domain.alerts import AlertKey, AlertKind, AlertTransition
 from apps.notifications.domain.events import AlertCleared, AlertRaised, TeploResumed
 from apps.notifications.domain.outage import Outage
-from apps.notifications.event_handlers import queue_alert_cleared, queue_alert_raised, queue_teplo_resumed
-from apps.notifications.services.messages import AlertContent, OutageContent
+from apps.notifications.event_handlers import (
+    queue_alert_cleared,
+    queue_alert_raised,
+    queue_energy_report,
+    queue_teplo_resumed,
+)
+from apps.notifications.services.messages import AlertContent, EnergyReportContent, OutageContent
 from apps.notifications.services.outbox import AlertOutbox, MessageContent, alert_outbox
+from apps.tariffs.domain.energy import EnergyAmount
+from apps.tariffs.domain.events import EnergyReported
+from apps.tariffs.domain.report import EnergyReport
 
 SINCE = datetime(2026, 10, 31, 17, 24, tzinfo=UTC)
 AT = datetime(2026, 10, 31, 17, 40, tzinfo=UTC)
@@ -182,4 +190,31 @@ def test_alerts_are_queued_under_their_keys(
         (AlertKey(kind=AlertKind.DEVICE_LOST, subject='thermostat-kitchen'), AlertTransition.RAISED),
         (AlertKey(kind=AlertKind.ZONE_OFF, subject='kitchen'), AlertTransition.CLEARED),
         (None, None),
+    ]
+
+
+@pytest.fixture
+def f_energy_reported() -> EnergyReported:
+    return EnergyReported(
+        report=EnergyReport(
+            day=date(2026, 10, 30),
+            amount=EnergyAmount(t1_kwh=Decimal('3.1'), t2_kwh=Decimal('45.1'), cost=Decimal('289')),
+            corrected=False,
+            coverage=Decimal(1),
+            since=None,
+            since_cost=None,
+            forecast=None,
+        ),
+        occurred_at=AT,
+    )
+
+
+def test_daily_energy_report_is_queued_without_an_alert_key(
+    f_outbox: AlertOutbox,
+    f_energy_reported: EnergyReported,
+) -> None:
+    queue_energy_report(f_energy_reported)
+
+    assert [(message.content, message.alert, message.transition) for message in f_outbox.pending()] == [
+        (EnergyReportContent(report=f_energy_reported.report), None, None),
     ]

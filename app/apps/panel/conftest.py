@@ -43,7 +43,8 @@ from apps.system.domain.clock import ClockStatus, ClockStatusCode
 from apps.tariffs.domain.energy import EnergyAmount, EnergyTally
 from apps.tariffs.domain.meter import Calibration, EnergyForecast, ForecastBasis, MeterReadingRecord, MeterValues
 from apps.tariffs.domain.tariff import PeakInterval, Register, TariffSchedule
-from apps.tariffs.usecases.get_energy_summary import EnergyDayRow, EnergySince, GetEnergySummaryOutputDTO
+from apps.tariffs.services.energy_figures import EnergySince
+from apps.tariffs.usecases.get_energy_summary import EnergyDayRow, GetEnergySummaryOutputDTO
 
 
 @pytest.fixture

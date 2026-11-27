@@ -11,6 +11,8 @@ from django.utils.translation import gettext, gettext_lazy
 from apps.devices.domain.kinds import DeviceKind
 from apps.notifications.domain.alerts import AlertKind, AlertTransition
 from apps.notifications.domain.outage import Outage
+from apps.tariffs.domain.meter import ForecastBasis
+from apps.tariffs.domain.report import EnergyReport
 
 DEVICE_LOST = {
     DeviceKind.THERMOSTAT: gettext_lazy('%(name)s: no connection to the thermostat since %(since)s'),
@@ -38,6 +40,12 @@ UNMEASURED_PHASE_OVERLOADED = gettext_lazy('Phase %(name)s is overloaded')
 PHASE_BACK_TO_NORMAL = gettext_lazy('Phase %(name)s is back to normal')
 TEPLO_RESUMED = gettext_lazy('teplo is running again. Outage %(began)s–%(ended)s (%(duration)s)')
 MARK_CAUSE = gettext_lazy('Mark the cause in the panel: %(url)s')
+ENERGY_YESTERDAY = gettext_lazy('Yesterday: %(kwh)s kWh (T1 %(t1)s · T2 %(t2)s), %(cost)s ₽.')
+ENERGY_UNCORRECTED = gettext_lazy('Without the correction from the meter readings.')
+ENERGY_SEEN = gettext_lazy('teplo saw %(percent)s%% of the minutes.')
+ENERGY_SINCE = gettext_lazy('Since %(since)s: %(cost)s ₽.')
+ENERGY_SINCE_AND_FORECAST = gettext_lazy('Since %(since)s: %(cost)s ₽, forecast for the month ≈ %(forecast)s ₽.')
+ENERGY_MONTH_ENDED = gettext_lazy('The month ended on %(until)s: %(cost)s ₽, enter the new readings.')
 MARK_CAUSE_WITHOUT_LINK = gettext_lazy('Mark the cause in the panel.')
 DELIVERY_CHECK = gettext_lazy('teplo: test message. Alerts will arrive in this chat')
 
@@ -70,6 +78,33 @@ class OutageContent:
 
     def text(self, at: datetime) -> str:
         return outage_text(self.outage, at, self.panel_url)
+
+
+@dataclass(frozen=True, kw_only=True)
+class EnergyReportContent:
+    report: EnergyReport
+
+    def text(self, at: datetime) -> str:  # noqa: ARG002
+        return energy_report_text(self.report)
+
+
+def energy_report_text(report: EnergyReport) -> str:
+    amount = report.amount
+    sentences = [
+        str(ENERGY_YESTERDAY)
+        % {
+            'kwh': floatformat(amount.total_kwh, '1g'),
+            't1': floatformat(amount.t1_kwh, '1g'),
+            't2': floatformat(amount.t2_kwh, '1g'),
+            'cost': floatformat(amount.cost, '0g'),
+        },
+    ]
+    if not report.corrected:
+        sentences.append(str(ENERGY_UNCORRECTED))
+    if report.seen_percent is not None:
+        sentences.append(str(ENERGY_SEEN) % {'percent': report.seen_percent})
+    sentences.extend(_month_sentences(report))
+    return ' '.join(sentences)
 
 
 def alert_text(
@@ -150,6 +185,32 @@ def _template(kind: AlertKind, transition: AlertTransition, device_kind: DeviceK
         return str(DEVICE_LOST.get(device_kind, ANY_DEVICE_LOST))
 
     return str(UNDATED_DEVICE_LOST.get(device_kind, ANY_UNDATED_DEVICE_LOST))
+
+
+def _month_sentences(report: EnergyReport) -> list[str]:
+    if report.since is None or report.since_cost is None:
+        return []
+
+    since = date_format(timezone.localtime(report.since), 'd.m')
+    cost = floatformat(report.since_cost, '0g')
+    estimate = report.forecast
+    if estimate is None:
+        return [str(ENERGY_SINCE) % {'since': since, 'cost': cost}]
+
+    if estimate.basis is ForecastBasis.PERIOD_ENDED:
+        return [
+            str(ENERGY_SINCE) % {'since': since, 'cost': cost},
+            str(ENERGY_MONTH_ENDED)
+            % {
+                'until': date_format(timezone.localtime(estimate.period_end), 'd.m'),
+                'cost': floatformat(estimate.amount.cost, '0g'),
+            },
+        ]
+
+    return [
+        str(ENERGY_SINCE_AND_FORECAST)
+        % {'since': since, 'cost': cost, 'forecast': floatformat(estimate.amount.cost, '0g')},
+    ]
 
 
 def _phase_text(transition: AlertTransition, name: str, amps: Decimal | None) -> str:

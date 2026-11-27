@@ -1,5 +1,5 @@
 from collections.abc import Callable
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 
 import pytest
@@ -58,12 +58,17 @@ from apps.power.domain.loads import LoadKind, LoadPhase, ShedReason
 from apps.power.domain.start_gate import StartRefusal
 from apps.presence.domain.events import RoomOccupancyChanged
 from apps.presence.domain.occupancy import Occupancy
+from apps.tariffs.domain.energy import EnergyAmount
+from apps.tariffs.domain.events import EnergyReported
+from apps.tariffs.domain.meter import EnergyForecast, ForecastBasis
+from apps.tariffs.domain.report import EnergyReport
 from apps.telemetry.event_handlers import (
     journal_air_control_dry_run,
     journal_alert_cleared,
     journal_alert_raised,
     journal_backup_heat_dry_run,
     journal_device_availability,
+    journal_energy_reported,
     journal_ev_charging_started,
     journal_ev_charging_stopped,
     journal_external_heat_ended,
@@ -1043,3 +1048,42 @@ def test_peak_floor_hold_is_journaled_for_the_house(
     handler(event)
 
     assert _entry() == expected
+
+
+def test_daily_energy_report_is_journaled_for_the_house() -> None:
+    journal_energy_reported(
+        EnergyReported(
+            report=EnergyReport(
+                day=date(2026, 10, 28),
+                amount=EnergyAmount(t1_kwh=Decimal('3.112'), t2_kwh=Decimal('45.104'), cost=Decimal('289.40')),
+                corrected=True,
+                coverage=Decimal('0.9800'),
+                since=NOW - timedelta(days=2),
+                since_cost=Decimal('1240.00'),
+                forecast=EnergyForecast(
+                    amount=EnergyAmount(t1_kwh=Decimal(90), t2_kwh=Decimal(1300), cost=Decimal('8100.00')),
+                    period_end=NOW + timedelta(days=28),
+                    basis=ForecastBasis.LAST_7_DAYS,
+                ),
+            ),
+            occurred_at=NOW,
+        ),
+    )
+
+    assert _entry() == (
+        'energy_reported',
+        'energy',
+        {
+            'day': '2026-10-28',
+            't1_kwh': '3.112',
+            't2_kwh': '45.104',
+            'cost': '289.40',
+            'corrected': True,
+            'coverage': '0.9800',
+            'since': '2026-10-27T06:00:00+00:00',
+            'since_cost': '1240.00',
+            'forecast_cost': '8100.00',
+            'forecast_basis': 'last_7_days',
+        },
+        NOW,
+    )

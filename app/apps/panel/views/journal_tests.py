@@ -957,6 +957,23 @@ TARIFF_ENTRIES: tuple[tuple[str, str, dict[str, object]], ...] = (
         'meter_reading',
         {'taken_at': '2026-11-27T16:22:00Z', 't1_kwh': '58480.135', 't2_kwh': '25316.042', 'note': ''},
     ),
+    (
+        'energy_reported',
+        'energy',
+        {
+            'day': '2026-11-26',
+            't1_kwh': '3.112',
+            't2_kwh': '45.104',
+            'cost': '1289.40',
+            'corrected': True,
+            'coverage': '0.9800',
+            'since': '2026-11-27T16:22:00+00:00',
+            'since_cost': '1240.00',
+            'forecast_cost': '8100.00',
+            'forecast_basis': 'last_7_days',
+        },
+    ),
+    ('energy_reported', 'energy', {'day': 'вчера'}),
 )
 
 
@@ -1004,9 +1021,10 @@ def test_journal_words_the_peak_floors_wait_out_and_the_meter_readings(
                 'Полы ждут конца пика Т1<',
                 'Показания счётчика на 18 ноября 19:59 исправлены: Т1 58\xa0170,000 кВт·ч, Т2 25\xa0169,259 кВт·ч',
                 'Показания счётчика на 27 ноября 19:22 удалены: Т1 58\xa0480,135 кВт·ч, Т2 25\xa0316,042 кВт·ч',
+                'Сводка за 26 ноября — в Telegram: 48,2 кВт·ч, 1\xa0289 ₽',
             )
         ],
         content.count('Наблюдение: полы греют как обычно'),
-        'неизвестное событие' in content.lower(),
+        content.lower().count('неизвестное событие'),
         m_tariff_timeline_use_case.init.call_count,
-    ) == ([True] * 9, 2, False, 1)
+    ) == ([True] * 10, 2, 1, 1)

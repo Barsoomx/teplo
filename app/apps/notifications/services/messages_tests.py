@@ -1,5 +1,6 @@
 from collections.abc import Iterator
-from datetime import UTC, datetime, timedelta
+from dataclasses import replace
+from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 
 import pytest
@@ -10,6 +11,7 @@ from apps.notifications.domain.alerts import AlertKind, AlertTransition
 from apps.notifications.domain.outage import Outage
 from apps.notifications.services.messages import (
     AlertContent,
+    EnergyReportContent,
     OutageContent,
     alert_text,
     alert_text_from_payload,
@@ -18,6 +20,9 @@ from apps.notifications.services.messages import (
     interval_parts,
     outage_text,
 )
+from apps.tariffs.domain.energy import EnergyAmount
+from apps.tariffs.domain.meter import EnergyForecast, ForecastBasis
+from apps.tariffs.domain.report import EnergyReport
 
 SINCE = datetime(2026, 10, 31, 17, 24, 30, tzinfo=UTC)
 AT = datetime(2026, 10, 31, 17, 40, tzinfo=UTC)
@@ -407,3 +412,49 @@ def test_journaled_phase_overload_reads_with_its_current() -> None:
 @pytest.mark.usefixtures('russian')
 def test_delivery_check_reads_in_russian() -> None:
     assert delivery_check_text() == 'teplo: проверка связи. Оповещения будут приходить в этот чат'
+
+
+READING_AT = datetime(2026, 11, 27, 16, 22, tzinfo=UTC)
+MONTH = EnergyForecast(
+    amount=EnergyAmount(t1_kwh=Decimal(95), t2_kwh=Decimal(1310), cost=Decimal('8104.40')),
+    period_end=READING_AT + timedelta(days=30),
+    basis=ForecastBasis.LAST_7_DAYS,
+)
+REPORT = EnergyReport(
+    day=date(2026, 11, 28),
+    amount=EnergyAmount(t1_kwh=Decimal('3.112'), t2_kwh=Decimal('45.104'), cost=Decimal('289.40')),
+    corrected=True,
+    coverage=Decimal(1),
+    since=READING_AT,
+    since_cost=Decimal('1240.20'),
+    forecast=MONTH,
+)
+
+
+@pytest.mark.usefixtures('russian')
+@pytest.mark.parametrize(
+    ('report', 'expected'),
+    [
+        (
+            REPORT,
+            'Вчера: 48,2 кВт·ч (Т1 3,1 · Т2 45,1), 289 ₽. С 27.11: 1\xa0240 ₽, прогноз на месяц ≈ 8\xa0104 ₽.',
+        ),
+        (
+            replace(REPORT, corrected=False, coverage=Decimal('0.8700'), forecast=None),
+            'Вчера: 48,2 кВт·ч (Т1 3,1 · Т2 45,1), 289 ₽. Без поправки по показаниям счётчика. '
+            'teplo видел 87% минут. С 27.11: 1\xa0240 ₽.',
+        ),
+        (
+            replace(REPORT, forecast=replace(MONTH, basis=ForecastBasis.PERIOD_ENDED)),
+            'Вчера: 48,2 кВт·ч (Т1 3,1 · Т2 45,1), 289 ₽. С 27.11: 1\xa0240 ₽. '
+            'Месяц закончился 27.12: 8\xa0104 ₽, внеси новые показания.',
+        ),
+        (
+            replace(REPORT, since=None, since_cost=None, forecast=None),
+            'Вчера: 48,2 кВт·ч (Т1 3,1 · Т2 45,1), 289 ₽.',
+        ),
+    ],
+    ids=['corrected_with_the_forecast', 'uncorrected_and_partly_seen', 'month_ended', 'before_the_readings'],
+)
+def test_daily_energy_report_reads_in_russian(report: EnergyReport, expected: str) -> None:
+    assert EnergyReportContent(report=report).text(AT) == expected

@@ -1779,3 +1779,7 @@ msgstr "00:00 в конце — окно до полуночи"
 
 msgid "The window must end after it starts, on the same day; 00:00 as the end means midnight"
 msgstr "Окно должно заканчиваться позже начала, в тот же день; 00:00 в конце — это полночь"
+
+#, python-format
+msgid "Summary of %(day)s to Telegram: %(kwh)s kWh, %(cost)s ₽"
+msgstr "Сводка за %(day)s — в Telegram: %(kwh)s кВт·ч, %(cost)s ₽"

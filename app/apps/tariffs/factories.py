@@ -3,7 +3,7 @@ from decimal import Decimal
 
 import factory
 
-from apps.tariffs.models import EnergyDay, MeterReading, TariffPeak, TariffSchedule
+from apps.tariffs.models import EnergyDay, EnergyReportSettings, MeterReading, TariffPeak, TariffSchedule
 
 
 class TariffScheduleFactory(factory.django.DjangoModelFactory):
@@ -47,3 +47,11 @@ class EnergyDayFactory(factory.django.DjangoModelFactory):
 
     class Meta:
         model = EnergyDay
+
+
+class EnergyReportSettingsFactory(factory.django.DjangoModelFactory):
+    daily_report_live = True
+    report_at = time(10, 5)
+
+    class Meta:
+        model = EnergyReportSettings

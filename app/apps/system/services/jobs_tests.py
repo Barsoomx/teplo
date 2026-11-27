@@ -89,6 +89,7 @@ def test_teplo_jobs_schedule() -> None:
         ('run_source_cycle', timedelta(minutes=1), timedelta(seconds=30)),
         ('flush_samples', timedelta(minutes=5), timedelta(0)),
         ('roll_up_energy', timedelta(minutes=15), timedelta(minutes=2)),
+        ('report_energy', timedelta(minutes=1), timedelta(0)),
         ('evaluate_alerts', timedelta(minutes=1), timedelta(0)),
         ('report_outages', timedelta(minutes=1), timedelta(0)),
         ('deliver_alerts', timedelta(minutes=1), timedelta(0)),

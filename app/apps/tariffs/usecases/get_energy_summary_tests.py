@@ -9,6 +9,7 @@ from apps.tariffs.domain.energy import NO_HOURS, EnergyAmount, EnergyTally, Minu
 from apps.tariffs.domain.meter import Calibration, EnergyForecast, ForecastBasis, MeterReadingRecord, MeterValues
 from apps.tariffs.domain.ports import EnergyDayRecord
 from apps.tariffs.domain.tariff import PeakInterval, Register, TariffBook, TariffSchedule
+from apps.tariffs.services.energy_figures import EnergySince
 from apps.tariffs.services.energy_ledger import EnergyLedgers
 from apps.tariffs.stubs import (
     EnergyDayStoreStub,
@@ -19,7 +20,6 @@ from apps.tariffs.stubs import (
 )
 from apps.tariffs.usecases.get_energy_summary import (
     EnergyDayRow,
-    EnergySince,
     GetEnergySummaryInputDTO,
     GetEnergySummaryOutputDTO,
     GetEnergySummaryUseCase,

@@ -1,5 +1,5 @@
 from collections.abc import Callable, Mapping
-from datetime import datetime, time, timedelta
+from datetime import date, datetime, time, timedelta
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 
 from django import template
@@ -235,6 +235,7 @@ METER_READING_TEXTS = {
     'meter_reading_corrected': METER_READING_CORRECTED,
     'meter_reading_deleted': METER_READING_DELETED,
 }
+ENERGY_REPORTED = gettext_lazy('Summary of %(day)s to Telegram: %(kwh)s kWh, %(cost)s ₽')
 FIREPLACE_MARKED = gettext_lazy('%(name)s: lit until %(time)s')
 FIREPLACE_MARK_CLEARED = gettext_lazy('%(name)s: out')
 EXTERNAL_HEAT_STARTED = gettext_lazy('%(name)s: looks like the fireplace is lit (+%(rate)s°/h)')
@@ -684,6 +685,22 @@ def meter_reading_text(entry: TimelineEntry) -> str:
         'moment': date_format(timezone.localtime(moment), 'j E H:i'),
         't1': kwh_text(t1),
         't2': kwh_text(t2),
+    }
+
+
+@register.filter
+def energy_report_text(entry: TimelineEntry) -> str:
+    day = _journaled_day(entry.payload.get('day'))
+    t1 = _decimal(entry.payload.get('t1_kwh'))
+    t2 = _decimal(entry.payload.get('t2_kwh'))
+    cost = _decimal(entry.payload.get('cost'))
+    if day is None or t1 is None or t2 is None or cost is None:
+        return _unknown_event(entry)
+
+    return str(ENERGY_REPORTED) % {
+        'day': date_format(day, 'j E'),
+        'kwh': floatformat(t1 + t2, '1g'),
+        'cost': floatformat(cost, '0g'),
     }
 
 
@@ -1234,6 +1251,16 @@ def _journaled_datetime(value: object) -> datetime | None:
 
     try:
         return datetime.fromisoformat(value)
+    except ValueError:
+        return None
+
+
+def _journaled_day(value: object) -> date | None:
+    if not isinstance(value, str):
+        return None
+
+    try:
+        return date.fromisoformat(value)
     except ValueError:
         return None
 

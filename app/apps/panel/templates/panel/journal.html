@@ -178,6 +178,9 @@
           <p class="event-text">{{ entry|meter_reading_text }}</p>
           {% if entry.payload.note %}<p class="event-note">{{ entry.payload.note }}</p>{% endif %}
         </div>
+        {% elif entry.kind == 'energy_reported' %}
+        <span class="event-mark">{% icon 'zap' %}</span>
+        <div class="event-body"><p class="event-text">{{ entry|energy_report_text }}</p></div>
         {% elif entry.kind == 'settings_changed' %}
         <span class="event-mark">{% icon 'settings-2' %}</span>
         <div class="event-body"><p class="event-text">{{ entry|settings_change_text }}</p></div>

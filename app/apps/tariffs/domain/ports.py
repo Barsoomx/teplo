@@ -4,6 +4,7 @@ from typing import Protocol
 
 from apps.tariffs.domain.energy import EnergyTally, MinuteSample, PhasePlan
 from apps.tariffs.domain.meter import MeterReadingDraft, MeterReadingRecord
+from apps.tariffs.domain.report import ReportSchedule
 from apps.tariffs.domain.tariff import TariffBook
 
 
@@ -50,3 +51,9 @@ class PhasePlanSource(Protocol):
 
 class JournalWriter(Protocol):
     def add(self, kind: str, subject: str, payload: dict[str, object], created_at: datetime) -> None: ...
+
+
+class EnergyReportStore(Protocol):
+    def schedule(self) -> ReportSchedule: ...
+
+    def mark_reported(self, on: date) -> None: ...

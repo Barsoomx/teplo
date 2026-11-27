@@ -417,3 +417,26 @@ msgstr "%(occupancy)s (наблюдение)"
 #, python-format
 msgid "%(room)s: back to occupancy, %(target)s°."
 msgstr "%(room)s: снова по присутствию, %(target)s°."
+
+#, python-format
+msgid "Yesterday: %(kwh)s kWh (T1 %(t1)s · T2 %(t2)s), %(cost)s ₽."
+msgstr "Вчера: %(kwh)s кВт·ч (Т1 %(t1)s · Т2 %(t2)s), %(cost)s ₽."
+
+msgid "Without the correction from the meter readings."
+msgstr "Без поправки по показаниям счётчика."
+
+#, python-format
+msgid "teplo saw %(percent)s%% of the minutes."
+msgstr "teplo видел %(percent)s%% минут."
+
+#, python-format
+msgid "Since %(since)s: %(cost)s ₽."
+msgstr "С %(since)s: %(cost)s ₽."
+
+#, python-format
+msgid "Since %(since)s: %(cost)s ₽, forecast for the month ≈ %(forecast)s ₽."
+msgstr "С %(since)s: %(cost)s ₽, прогноз на месяц ≈ %(forecast)s ₽."
+
+#, python-format
+msgid "The month ended on %(until)s: %(cost)s ₽, enter the new readings."
+msgstr "Месяц закончился %(until)s: %(cost)s ₽, внеси новые показания."

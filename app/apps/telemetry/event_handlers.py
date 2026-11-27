@@ -43,6 +43,8 @@ from apps.power.domain.events import (
     StartWouldWaitDryRun,
 )
 from apps.presence.domain.events import RoomOccupancyChanged
+from apps.tariffs.domain.events import EnergyReported
+from apps.tariffs.domain.report import ENERGY
 from apps.telemetry.repositories.journal import JournalRepository
 
 
@@ -294,3 +296,26 @@ def journal_ev_charging_started(event: EvChargingStarted) -> None:
 @domain_event_handler(EvChargingStopped)
 def journal_ev_charging_stopped(event: EvChargingStopped) -> None:
     _journal('ev_charging_stopped', event.phase, event)
+
+
+@domain_event_handler(EnergyReported)
+def journal_energy_reported(event: EnergyReported) -> None:
+    report = event.report
+    forecast = report.forecast
+    JournalRepository.add(
+        kind='energy_reported',
+        subject=ENERGY,
+        payload={
+            'day': report.day.isoformat(),
+            't1_kwh': str(report.amount.t1_kwh),
+            't2_kwh': str(report.amount.t2_kwh),
+            'cost': str(report.amount.cost),
+            'corrected': report.corrected,
+            'coverage': None if report.coverage is None else str(report.coverage),
+            'since': None if report.since is None else report.since.isoformat(),
+            'since_cost': None if report.since_cost is None else str(report.since_cost),
+            'forecast_cost': None if forecast is None else str(forecast.amount.cost),
+            'forecast_basis': None if forecast is None else forecast.basis.value,
+        },
+        created_at=event.occurred_at,
+    )

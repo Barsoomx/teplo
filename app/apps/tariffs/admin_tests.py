@@ -1,5 +1,5 @@
 from collections.abc import Iterator
-from datetime import datetime, time
+from datetime import date, datetime, time
 from decimal import Decimal
 from zoneinfo import ZoneInfo
 
@@ -9,8 +9,8 @@ from django.test import Client
 from django.utils import translation
 from freezegun import freeze_time
 
-from apps.tariffs.factories import MeterReadingFactory
-from apps.tariffs.models import MeterReading, TariffPeak, TariffSchedule
+from apps.tariffs.factories import EnergyReportSettingsFactory, MeterReadingFactory
+from apps.tariffs.models import EnergyReportSettings, MeterReading, TariffPeak, TariffSchedule
 from apps.telemetry.models import JournalEntry
 
 pytestmark = pytest.mark.django_db
@@ -165,3 +165,27 @@ def test_admin_deletes_a_reading_through_the_journal(f_admin_client: Client, f_r
         False,
         ['meter_reading_deleted'],
     )
+
+
+@pytest.fixture
+def f_report_settings() -> EnergyReportSettings:
+    return EnergyReportSettingsFactory.create(last_reported_on=date(2026, 11, 26))
+
+
+def test_admin_switches_the_daily_summary_and_moves_its_time_but_keeps_the_last_day_sent(
+    f_admin_client: Client,
+    f_report_settings: EnergyReportSettings,
+) -> None:
+    response = f_admin_client.post(
+        f'/admin/tariffs/energyreportsettings/{f_report_settings.pk}/change/',
+        {'report_at': '09:30', 'last_reported_on': '2026-11-01'},
+    )
+    deleted = f_admin_client.post(f'/admin/tariffs/energyreportsettings/{f_report_settings.pk}/delete/')
+
+    page = f_admin_client.get('/admin/tariffs/energyreportsettings/').content.decode()
+    assert (
+        response.status_code,
+        deleted.status_code,
+        list(EnergyReportSettings.objects.values_list('daily_report_live', 'report_at', 'last_reported_on')),
+        'energyreportsettings/add/' in page,
+    ) == (302, 403, [(False, time(9, 30), date(2026, 11, 26))], False)

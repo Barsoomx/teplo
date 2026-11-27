@@ -12,7 +12,7 @@ from apps.core.domain.errors import SettingsRejectedError
 from apps.tariffs.domain.meter import reading_problems
 from apps.tariffs.domain.tariff import PeakInterval
 from apps.tariffs.domain.tariff_config import ends_after_start, peak_problems
-from apps.tariffs.models import EnergyDay, MeterReading, TariffPeak, TariffSchedule
+from apps.tariffs.models import EnergyDay, EnergyReportSettings, MeterReading, TariffPeak, TariffSchedule
 from apps.tariffs.repositories.meter_reading import MeterReadingRepository
 from apps.tariffs.usecases.delete_meter_reading import DeleteMeterReadingInputDTO, DeleteMeterReadingUseCase
 from apps.tariffs.usecases.record_meter_reading import (
@@ -117,6 +117,18 @@ class MeterReadingAdmin(admin.ModelAdmin):
         use_case = DeleteMeterReadingUseCase.init()
         for reading_id in queryset.values_list('pk', flat=True):
             use_case.execute(DeleteMeterReadingInputDTO(reading_id=reading_id, now=timezone.now()))
+
+
+@admin.register(EnergyReportSettings)
+class EnergyReportSettingsAdmin(admin.ModelAdmin):
+    list_display = ('__str__', 'daily_report_live', 'report_at', 'last_reported_on')
+    readonly_fields = ('last_reported_on',)
+
+    def has_add_permission(self, request: HttpRequest) -> bool:  # noqa: ARG002
+        return not EnergyReportSettings.objects.exists()
+
+    def has_delete_permission(self, request: HttpRequest, obj: EnergyReportSettings | None = None) -> bool:  # noqa: ARG002
+        return False
 
 
 @admin.register(EnergyDay)

@@ -44,3 +44,12 @@ msgstr "Не сохранено: %(problems)s"
 
 msgid "Not saved: check the values"
 msgstr "Не сохранено: проверьте значения"
+
+msgid "While on, teplo sends yesterday’s electricity to Telegram once a day at the time below: kWh by register, rubles, the sum since the readings and the forecast for the month"
+msgstr "Пока включено, teplo раз в день в указанное время шлёт в Telegram электричество за вчера: кВт·ч по зонам, рубли, сумму с последних показаний и прогноз на месяц"
+
+msgid "Local time; the summary goes out on the first run after it"
+msgstr "Местное время; сводка уходит при первом запуске после него"
+
+msgid "The day the last summary went out; teplo sends one a day"
+msgstr "День, когда ушла последняя сводка; teplo шлёт одну в день"
