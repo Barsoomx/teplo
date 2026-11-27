@@ -16,5 +16,8 @@ class EnergyReportSettings(models.Model):
     report_at = models.TimeField(default=REPORT_AT, help_text=REPORT_AT_HELP)
     last_reported_on = models.DateField(null=True, blank=True, editable=False, help_text=LAST_REPORTED_HELP)
 
+    class Meta:
+        verbose_name_plural = 'energy report settings'
+
     def __str__(self) -> str:
         return 'Electricity report'

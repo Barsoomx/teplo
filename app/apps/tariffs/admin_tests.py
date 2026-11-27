@@ -189,3 +189,9 @@ def test_admin_switches_the_daily_summary_and_moves_its_time_but_keeps_the_last_
         list(EnergyReportSettings.objects.values_list('daily_report_live', 'report_at', 'last_reported_on')),
         'energyreportsettings/add/' in page,
     ) == (302, 403, [(False, time(9, 30), date(2026, 11, 26))], False)
+
+
+def test_admin_index_names_the_report_settings_without_a_doubled_plural(f_admin_client: Client) -> None:
+    page = f_admin_client.get('/admin/').content.decode()
+
+    assert ('Energy report settings' in page, 'settingss' in page) == (True, False)

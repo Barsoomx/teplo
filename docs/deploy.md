@@ -522,7 +522,13 @@ The page «Электричество» (`/energy/`) counts the month by the met
 
 An older release does not know the migrations of a newer one, so undo them before it runs, from the release you leave and the newest first.
 
-The release you leave runs on while its migrations are undone, and from its first rollback on, `migrate tariffs 0002` past the daily summary, its reads fail on the tables and columns they drop: it controls nothing, load management included, and its dashboard, journal and admin pages fail until the restart. So do every admin step of the rollbacks you are going to run first, while it still runs whole: untick the convector's `live` and wait until no load reads «Отключена», untick `load management live` and wait the same way when you go back past load management, and delete what would stop a rollback, the air conditioner's load, heat source and device, presence sources besides the office computer and heaters besides the convector, as each rollback below says. Then run the rollbacks' commands, the switch of `current` and the restart as one ssh command, as the end of this section shows, so the gap lasts seconds, as in a deploy.
+The release you leave runs on while its migrations are undone, and from `migrate tariffs 0002` past the daily summary on, its reads fail on the tables and columns they drop: it controls nothing, load management included, and its dashboard, journal and admin pages fail until the restart. So do every admin step of the rollbacks you are going to run first, while it still runs whole: untick the convector's `live` and wait until no load reads «Отключена», untick `load management live` and wait the same way when you go back past load management, and delete what would stop a rollback, the air conditioner's load, heat source and device, presence sources besides the office computer and heaters besides the convector, as each rollback below says. Then run the rollbacks' commands, the switch of `current` and the restart as one ssh command, as the end of this section shows, so the gap lasts seconds, as in a deploy.
+
+Rolling back past the plural name of the electricity report settings takes one step. `migrate tariffs 0003` changes only the name the admin shows, «Energy report settings», back to «Energy report settingss»:
+
+```sh
+ssh -p 222 root@192.168.1.1 'set -a; . /opt/etc/teplo/teplo.env; set +a; /opt/share/teplo/venv/bin/python /opt/share/teplo/current/app/manage.py migrate tariffs 0003'
+```
 
 Rolling back past the daily summary takes one step. `migrate tariffs 0002` undoes the site's `0020_daily_energy_report` first, which deletes the report settings it seeded while they still read on at 10:05, then drops the report settings, so an older release sends no summary:
 
