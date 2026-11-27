@@ -32,7 +32,15 @@ WATCHED = EvWatch(
 RISING = replace(WATCHED, until=1001.0, step=Decimal('11.0'))
 CHARGING = replace(WATCHED, charging=True)
 CHARGING_ON_A_BUSY_PHASE = replace(CHARGING, before=Decimal('18.0'))
-CHARGING_BESIDE_A_FLOOR = replace(CHARGING, before=Decimal('12.5'), step=Decimal('11.0'), drop_seen_at=2003.0)
+CHARGING_BESIDE_A_FLOOR = replace(
+    CHARGING,
+    before=Decimal('12.5'),
+    step=Decimal('11.0'),
+    drop_seen_at=2003.0,
+    drawing_before=frozenset({'kitchen'}),
+)
+CHARGE_STOPPED_UNSEEN_BESIDE_A_LATER_FLOOR = replace(CHARGING, step=Decimal('35.0'), drop_seen_at=2003.0)
+CHARGING_AT_FULL_CURRENT = replace(CHARGING, step=Decimal('35.0'))
 KITCHEN = LoadStatus(
     slug='kitchen',
     kind=LoadKind.ZONE,
@@ -118,6 +126,21 @@ def f_charge_and_floor_stopping_together() -> list[PhaseSample]:
 
 
 @pytest.fixture
+def f_later_floor_switching_off() -> list[PhaseSample]:
+    return _samples(1980, 2038, {1980: '12.5', 2000: '4.0'})
+
+
+@pytest.fixture
+def f_charge_turned_down() -> list[PhaseSample]:
+    return _samples(1980, 2020, {1980: '39.0', 2000: '23.0'})
+
+
+@pytest.fixture
+def f_charge_dipping_for_a_moment() -> list[PhaseSample]:
+    return _samples(1980, 2020, {1980: '39.0', 2018: '23.0'})
+
+
+@pytest.fixture
 def f_smaller_drop() -> list[PhaseSample]:
     return _samples(1980, 2003, {1980: '26.0', 2000: '20.0'})
 
@@ -155,6 +178,23 @@ def f_samples(request: pytest.FixtureRequest) -> list[PhaseSample]:
 def test_a_rise_no_load_change_explains_is_watched(f_rise_on_l3: list[PhaseSample]) -> None:
     assert detect_ev([], f_rise_on_l3, [], RISE_SEEN_AT, sheds=(), loads=()) == EvDetection(
         watches=(WATCHED,),
+        started=(),
+        stopped=(),
+    )
+
+
+def test_a_rise_remembers_the_loads_drawing_on_its_phase_or_an_unknown_one(f_rise_on_l3: list[PhaseSample]) -> None:
+    loads = (
+        replace(KITCHEN, drawing=True),
+        replace(KITCHEN, slug='hallway', phase=LoadPhase.UNKNOWN, drawing=True),
+        replace(KITCHEN, slug='bathroom-1f', phase=LoadPhase.L1, drawing=True),
+        replace(KITCHEN, slug='bathroom-2f'),
+    )
+
+    detection = detect_ev([], f_rise_on_l3, [], RISE_SEEN_AT, sheds=(), loads=loads)
+
+    assert detection == EvDetection(
+        watches=(replace(WATCHED, drawing_before=frozenset({'kitchen', 'hallway'})),),
         started=(),
         stopped=(),
     )
@@ -223,10 +263,52 @@ def test_charging_goes_on_when_a_floor_seen_switching_off_on_the_phase_explains_
     )
 
     assert detection == EvDetection(
-        watches=(replace(CHARGING_BESIDE_A_FLOOR, switched_off=Decimal('8.5'), drop_seen_at=None),),
+        watches=(
+            replace(
+                CHARGING_BESIDE_A_FLOOR,
+                switched_off=Decimal('8.5'),
+                drop_seen_at=None,
+                drawing_before=frozenset(),
+            ),
+        ),
         started=(),
         stopped=(),
     )
+
+
+def test_a_floor_that_was_not_drawing_when_the_rise_began_explains_no_drop(
+    f_later_floor_switching_off: list[PhaseSample],
+) -> None:
+    detection = detect_ev(
+        [CHARGE_STOPPED_UNSEEN_BESIDE_A_LATER_FLOOR],
+        f_later_floor_switching_off,
+        [KITCHEN_SWITCHED_OFF],
+        2038.0,
+        sheds=(),
+        loads=(KITCHEN,),
+    )
+
+    assert detection == EvDetection(watches=(), started=(), stopped=(CHARGE_STOPPED_UNSEEN_BESIDE_A_LATER_FLOOR,))
+
+
+def test_a_charge_turned_down_takes_the_lower_step_once_the_phase_holds_it(
+    f_charge_turned_down: list[PhaseSample],
+) -> None:
+    detection = detect_ev([CHARGING_AT_FULL_CURRENT], f_charge_turned_down, [], 2020.0, sheds=(), loads=())
+
+    assert detection == EvDetection(
+        watches=(replace(CHARGING_AT_FULL_CURRENT, step=Decimal('19.0')),),
+        started=(),
+        stopped=(),
+    )
+
+
+def test_a_charge_keeps_its_step_until_the_phase_holds_a_lower_level_for_fifteen_seconds(
+    f_charge_dipping_for_a_moment: list[PhaseSample],
+) -> None:
+    detection = detect_ev([CHARGING_AT_FULL_CURRENT], f_charge_dipping_for_a_moment, [], 2020.0, sheds=(), loads=())
+
+    assert detection == EvDetection(watches=(CHARGING_AT_FULL_CURRENT,), started=(), stopped=())
 
 
 def test_charging_stops_when_the_phase_falls_below_what_a_floor_switching_off_explains(

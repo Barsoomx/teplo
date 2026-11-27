@@ -28,6 +28,7 @@ class EvWatch:
     relief: Decimal = Decimal(0)
     switched_off: Decimal = Decimal(0)
     drop_seen_at: float | None = None
+    drawing_before: frozenset[str] = frozenset()
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -135,7 +136,7 @@ def _follow(
 
     levels = _Levels(now=now, then=level_at(samples, phase, at - EV_RISE.total_seconds()))
     if watch is None:
-        return _rise(phase, levels, samples, changes, sheds, at)
+        return _rise(phase, levels, samples, changes, sheds, loads, at)
 
     if watch.drop_seen_at is not None:
         return _after_drop(watch, watch.drop_seen_at, levels, changes, sheds, loads, at)
@@ -143,7 +144,7 @@ def _follow(
     if _dropped(watch, levels, sheds):
         return replace(watch, drop_seen_at=at)
 
-    return watch if watch.charging else _held(watch, levels, changes, sheds, at)
+    return _turned_down(watch, levels, sheds) if watch.charging else _held(watch, levels, changes, sheds, at)
 
 
 def _rise(
@@ -152,6 +153,7 @@ def _rise(
     samples: Sequence[PhaseSample],
     changes: Sequence[LoadChange],
     sheds: _GuardSheds,
+    loads: Sequence[LoadStatus],
     at: float,
 ) -> EvWatch | None:
     since = at - EV_RISE.total_seconds()
@@ -170,6 +172,7 @@ def _rise(
         step=step,
         charging=False,
         relief=sheds.relief - sheds.added,
+        drawing_before=frozenset(load.slug for load in loads if load.drawing and _on_phase(load, phase)),
     )
 
 
@@ -178,6 +181,14 @@ def _dropped(watch: EvWatch, levels: _Levels, sheds: _GuardSheds) -> bool:
         return True
 
     return not sheds.recent and levels.then is not None and levels.then - levels.now >= watch.step - EV_BACK
+
+
+def _turned_down(watch: EvWatch, levels: _Levels, sheds: _GuardSheds) -> EvWatch:
+    if levels.then is None or sheds.recent:
+        return watch
+
+    step = max(EV_STEP_MIN, max(levels.now, levels.then) - _base(watch, sheds))
+    return replace(watch, step=step) if step < watch.step else watch
 
 
 def _after_drop(
@@ -192,21 +203,27 @@ def _after_drop(
     if at - drop_seen_at < VOTE_DELAY.total_seconds():
         return watch
 
-    switched_off = _switched_off(watch.phase, drop_seen_at, changes, sheds, loads)
-    if switched_off == 0:
+    off = _switched_off(watch, drop_seen_at, changes, sheds, loads)
+    amps = sum((load.amps for load in off), Decimal(0))
+    if amps == 0:
         return None
 
-    kept = replace(watch, switched_off=watch.switched_off + switched_off, drop_seen_at=None)
+    kept = replace(
+        watch,
+        switched_off=watch.switched_off + amps,
+        drawing_before=watch.drawing_before - {load.slug for load in off},
+        drop_seen_at=None,
+    )
     return None if levels.now <= _base(kept, sheds) + EV_BACK else kept
 
 
 def _switched_off(
-    phase: LoadPhase,
+    watch: EvWatch,
     drop_seen_at: float,
     changes: Sequence[LoadChange],
     sheds: _GuardSheds,
     loads: Sequence[LoadStatus],
-) -> Decimal:
+) -> tuple[LoadStatus, ...]:
     margin = STEP_MARGIN.total_seconds()
     since = drop_seen_at - EV_RISE.total_seconds() - margin
     off = {
@@ -214,9 +231,10 @@ def _switched_off(
         for change in changes
         if not change.up and change.overlaps(since, drop_seen_at + margin) and change.load not in sheds.loads
     }
-    return sum(
-        (load.amps for load in loads if load.slug in off and load.phase in (phase, LoadPhase.UNKNOWN)),
-        Decimal(0),
+    return tuple(
+        load
+        for load in loads
+        if load.slug in off and load.slug in watch.drawing_before and _on_phase(load, watch.phase)
     )
 
 
@@ -245,6 +263,10 @@ def _guard_sheds(sheds: Sequence[Shed], phase: LoadPhase, at: float) -> _GuardSh
         recent=any(shed.at > at - (EV_RISE + STEP_MARGIN).total_seconds() for shed in live),
         loads=frozenset(shed.load for shed in sheds if shed.live),
     )
+
+
+def _on_phase(load: LoadStatus, phase: LoadPhase) -> bool:
+    return load.phase in (phase, LoadPhase.UNKNOWN)
 
 
 def _base(watch: EvWatch, sheds: _GuardSheds) -> Decimal:
