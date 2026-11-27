@@ -373,7 +373,9 @@ def test_settings_page_says_which_floors_heat_through_the_t1_peak(
     content = f_russian_client.get('/settings/').content.decode()
 
     assert (
-        content.count('<span class="gate-label">Пик Т1</span><span class="chip">Греет без паузы</span>'),
-        content.count('<span class="gate-label">Пик Т1</span><span class="chip">Ждёт конца</span>'),
+        content.count('<span class="gate-label">Пик Т1</span><span class="chip gate-live">'),
+        content.count('<span class="gate-label">Пик Т1</span><span class="chip observe">'),
+        content.count('Греет без паузы</span>'),
+        content.count('Ждёт конца</span>'),
         m_exempt_zone_settings_use_case.init.call_count,
-    ) == (1, 1, 1)
+    ) == (1, 1, 1, 1, 1)

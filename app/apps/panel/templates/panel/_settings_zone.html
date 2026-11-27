@@ -5,7 +5,7 @@
       {% url 'admin:climate_zone_change' zone.id as admin_url %}
       {% translate 'Thermostat commands' as label %}{% include 'panel/_gate.html' with live=zone.live_control url=admin_url %}
       {% if zone.kind == 'air' %}{% translate 'Air mode' as label %}{% include 'panel/_gate.html' with live=zone.air_control_live url=admin_url %}{% endif %}
-      <p class="gate"><span class="gate-label">{% translate 'T1 peak' %}</span><span class="chip">{% if zone.peak_exempt %}{% translate 'Heats through it' %}{% else %}{% translate 'Waits it out' %}{% endif %}</span><a class="gate-link" href="{{ admin_url }}">{% translate 'Change in the admin' %}</a></p>
+      <p class="gate"><span class="gate-label">{% translate 'T1 peak' %}</span>{% if zone.peak_exempt %}<span class="chip gate-live">{% icon 'flame' %}{% translate 'Heats through it' %}</span>{% else %}<span class="chip observe">{% icon 'clock' %}{% translate 'Waits it out' %}</span>{% endif %}<a class="gate-link" href="{{ admin_url }}">{% translate 'Change in the admin' %}</a></p>
     </div>
     {% include 'panel/_form_errors.html' %}
     <div class="field-grid">
