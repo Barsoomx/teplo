@@ -118,3 +118,53 @@ def test_next_comfort_start_finds_a_window_days_ahead(f_friday_early_window: tup
 
 def test_next_comfort_start_without_windows_is_none() -> None:
     assert next_comfort_start((), datetime(2026, 10, 29, 12, 0, tzinfo=MOSCOW)) is None
+
+
+UNTIL_MIDNIGHT = (
+    ComfortWindow(weekday=3, start=time(12, 0), end=time(0, 0)),
+    ComfortWindow(weekday=4, start=time(0, 0), end=time(6, 0)),
+    ComfortWindow(weekday=4, start=time(12, 0), end=time(0, 0)),
+)
+
+
+@pytest.mark.parametrize(
+    ('moment', 'expected'),
+    [
+        (datetime(2026, 10, 29, 23, 50, tzinfo=MOSCOW), ScheduleMode.COMFORT),
+        (datetime(2026, 10, 30, 0, 0, tzinfo=MOSCOW), ScheduleMode.COMFORT),
+        (datetime(2026, 10, 30, 6, 0, tzinfo=MOSCOW), ScheduleMode.NIGHT),
+        (datetime(2026, 10, 30, 9, 0, tzinfo=MOSCOW), ScheduleMode.PREHEAT),
+        (datetime(2026, 10, 30, 23, 59, tzinfo=MOSCOW), ScheduleMode.COMFORT),
+        (datetime(2026, 10, 31, 0, 0, tzinfo=MOSCOW), ScheduleMode.NIGHT),
+    ],
+    ids=[
+        'last_minutes_of_the_day',
+        'midnight_into_the_next_window',
+        'after_the_night_window',
+        'warm_up_before_noon',
+        'last_minute_of_a_window_until_midnight',
+        'midnight_without_a_window_after_it',
+    ],
+)
+def test_a_window_until_midnight_holds_comfort_through_its_last_minute(
+    moment: datetime, expected: ScheduleMode
+) -> None:
+    assert resolve_mode(UNTIL_MIDNIGHT, moment, LEAD) is expected
+
+
+def test_a_window_until_midnight_runs_on_into_the_next_day_s_window_without_a_change() -> None:
+    assert next_transition(UNTIL_MIDNIGHT, datetime(2026, 10, 29, 20, 0, tzinfo=MOSCOW), LEAD) == ScheduleTransition(
+        mode=ScheduleMode.NIGHT,
+        at=datetime(2026, 10, 30, 6, 0, tzinfo=MOSCOW),
+    )
+
+
+def test_comfort_after_a_window_until_midnight_starts_at_the_next_window_s_start() -> None:
+    assert next_comfort_start(UNTIL_MIDNIGHT, datetime(2026, 10, 30, 7, 0, tzinfo=MOSCOW)) == datetime(
+        2026,
+        10,
+        30,
+        12,
+        0,
+        tzinfo=MOSCOW,
+    )

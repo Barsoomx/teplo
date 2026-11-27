@@ -55,10 +55,7 @@ def _occurrences(windows: Sequence[ComfortWindow], now: datetime) -> list[tuple[
     for offset in (-1, 0, 1):
         day = now.date() + timedelta(days=offset)
         occurrences.extend(
-            (
-                datetime.combine(day, window.start, tzinfo=now.tzinfo),
-                datetime.combine(day, window.end, tzinfo=now.tzinfo),
-            )
+            (window.starts_on(day, now.tzinfo), window.ends_on(day, now.tzinfo))
             for window in windows
             if window.weekday == day.weekday()
         )
@@ -72,7 +69,6 @@ def _boundaries(windows: Sequence[ComfortWindow], now: datetime, preheat_lead: t
         for window in windows:
             if window.weekday != day.weekday():
                 continue
-            start = datetime.combine(day, window.start, tzinfo=now.tzinfo)
-            end = datetime.combine(day, window.end, tzinfo=now.tzinfo)
-            moments.update((start - preheat_lead, start, end))
+            start = window.starts_on(day, now.tzinfo)
+            moments.update((start - preheat_lead, start, window.ends_on(day, now.tzinfo)))
     return sorted(moment for moment in moments if moment > now)

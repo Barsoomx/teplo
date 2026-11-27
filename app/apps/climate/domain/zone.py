@@ -1,9 +1,11 @@
 from dataclasses import dataclass
-from datetime import datetime, time, timedelta
+from datetime import date, datetime, time, timedelta, tzinfo
 from decimal import Decimal
 
 from apps.climate.domain.modes import ZoneKind
 
+MIDNIGHT = time(0)
+DAY_MINUTES = 24 * 60
 BOOST_DURATION = timedelta(hours=2)
 MANUAL_HOLD = timedelta(hours=2)
 
@@ -28,6 +30,25 @@ class ComfortWindow:
     weekday: int
     start: time
     end: time
+
+    @property
+    def ends_at_midnight(self) -> bool:
+        return self.end == MIDNIGHT
+
+    @property
+    def start_minute(self) -> int:
+        return self.start.hour * 60 + self.start.minute
+
+    @property
+    def end_minute(self) -> int:
+        return DAY_MINUTES if self.ends_at_midnight else self.end.hour * 60 + self.end.minute
+
+    def starts_on(self, day: date, zone: tzinfo | None) -> datetime:
+        return datetime.combine(day, self.start, tzinfo=zone)
+
+    def ends_on(self, day: date, zone: tzinfo | None) -> datetime:
+        end_day = day + timedelta(days=1) if self.ends_at_midnight else day
+        return datetime.combine(end_day, self.end, tzinfo=zone)
 
 
 @dataclass(frozen=True, kw_only=True)

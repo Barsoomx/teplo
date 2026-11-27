@@ -33,7 +33,7 @@ def test_problems_land_on_their_fields_and_the_rest_on_the_form(f_checked_form: 
     )
 
     assert f_checked_form.errors == {
-        'end': ['The window must end after it starts, on the same day'],
+        'end': ['The window must end after it starts, on the same day; 00:00 as the end means midnight'],
         '__all__': ['Comfort windows of a day must not overlap', 'Out of the allowed range'],
     }
 

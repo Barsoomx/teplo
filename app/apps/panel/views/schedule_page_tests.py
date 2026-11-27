@@ -1,12 +1,13 @@
 from collections.abc import Iterator
 from dataclasses import replace
-from datetime import timedelta
+from datetime import time, timedelta
 from unittest import mock
 from unittest.mock import MagicMock
 
 import pytest
 from django.test import Client
 
+from apps.climate.domain.comfort_windows import StoredWindow
 from apps.panel.usecases.get_schedule_page import GetSchedulePageInputDTO, GetSchedulePageOutputDTO, ZoneWarmUp
 
 pytestmark = pytest.mark.django_db
@@ -236,3 +237,32 @@ def test_schedule_page_without_rooms_says_where_they_come_from(
         'schedule-room"' in content,
         m_empty_schedule_use_case.init.call_count,
     ) == (True, False, 1)
+
+
+@pytest.fixture
+def m_midnight_schedule_use_case(schedule_page: GetSchedulePageOutputDTO) -> Iterator[MagicMock]:
+    kitchen = schedule_page.rooms[0]
+    monday = replace(
+        kitchen.days[0],
+        windows=(StoredWindow(id=1, weekday=0, start=time(12, 0), end=time(0, 0)),),
+    )
+    with mock.patch('apps.panel.views.schedule_page.GetSchedulePageUseCase') as use_case:
+        use_case.init.return_value.execute.return_value = replace(
+            schedule_page,
+            rooms=(replace(kitchen, days=(monday, *kitchen.days[1:])), *schedule_page.rooms[1:]),
+        )
+        yield use_case
+
+
+def test_schedule_page_shows_a_window_until_midnight_as_ending_at_24_00(
+    f_russian_client: Client,
+    m_midnight_schedule_use_case: MagicMock,
+) -> None:
+    content = f_russian_client.get('/schedule/').content.decode()
+
+    assert (
+        '</span>12:00–24:00</summary>' in content,
+        'name="end" step="900" required value="00:00"' in content,
+        '00:00 в конце — окно до полуночи' in content,
+        m_midnight_schedule_use_case.init.call_count,
+    ) == (True, True, True, 1)

@@ -27,8 +27,8 @@ def day_periods(windows: Sequence[ComfortWindow], weekday: int, preheat_lead: ti
         for window in windows:
             if window.weekday != other.weekday():
                 continue
-            comfort_at = datetime.combine(other, window.start, tzinfo=UTC)
-            moments.update((comfort_at - preheat_lead, comfort_at, datetime.combine(other, window.end, tzinfo=UTC)))
+            comfort_at = window.starts_on(other, UTC)
+            moments.update((comfort_at - preheat_lead, comfort_at, window.ends_on(other, UTC)))
     periods: list[DayPeriod] = []
     for begin, finish in pairwise(sorted(moment for moment in moments if midnight <= moment <= midnight + DAY)):
         start, end = _minute(midnight, begin), _minute(midnight, finish)

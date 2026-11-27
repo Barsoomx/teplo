@@ -20,7 +20,9 @@ PROBLEM_MESSAGES = {
     'not_below_shed': gettext_lazy('Must be below the shed threshold'),
     'priority_taken': gettext_lazy('Another load has this priority'),
     'off_grid': OFF_GRID,
-    'not_after_start': gettext_lazy('The window must end after it starts, on the same day'),
+    'not_after_start': gettext_lazy(
+        'The window must end after it starts, on the same day; 00:00 as the end means midnight'
+    ),
     'overlap': gettext_lazy('Comfort windows of a day must not overlap'),
     'note_too_long': gettext_lazy('The note is too long'),
     'in_future': gettext_lazy('The readings cannot be taken later than the current minute'),

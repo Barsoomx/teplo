@@ -180,3 +180,14 @@ def test_replacing_the_days_of_an_unknown_room_raises() -> None:
 def test_database_refuses_a_window_of_neither_a_zone_nor_a_room() -> None:
     with pytest.raises(IntegrityError):
         ComfortPeriodFactory.create(zone=None, room_climate=None, weekday=1)
+
+
+def test_database_keeps_a_window_ending_at_midnight() -> None:
+    period = ComfortPeriodFactory.create(weekday=1, start=time(12, 0), end=time(0, 0))
+
+    assert ComfortPeriod.objects.filter(pk=period.pk).values_list('start', 'end').get() == (time(12, 0), time(0, 0))
+
+
+def test_database_refuses_a_window_ending_before_it_starts() -> None:
+    with pytest.raises(IntegrityError):
+        ComfortPeriodFactory.create(weekday=1, start=time(12, 0), end=time(11, 0))

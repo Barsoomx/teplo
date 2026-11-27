@@ -67,3 +67,22 @@ def test_windows_that_touch_read_as_one_comfort_period() -> None:
         DayPeriod(mode=ScheduleMode.COMFORT, start=360, end=1080),
         DayPeriod(mode=ScheduleMode.NIGHT, start=1080, end=1440),
     )
+
+
+def test_a_window_until_midnight_runs_comfort_to_the_end_of_the_day_and_on_into_the_next() -> None:
+    windows = (
+        ComfortWindow(weekday=0, start=time(12, 0), end=time(0, 0)),
+        ComfortWindow(weekday=1, start=time(0, 0), end=time(6, 0)),
+    )
+
+    assert (day_periods(windows, 0, LEAD), day_periods(windows, 1, LEAD)) == (
+        (
+            DayPeriod(mode=ScheduleMode.NIGHT, start=0, end=540),
+            DayPeriod(mode=ScheduleMode.PREHEAT, start=540, end=720),
+            DayPeriod(mode=ScheduleMode.COMFORT, start=720, end=1440),
+        ),
+        (
+            DayPeriod(mode=ScheduleMode.COMFORT, start=0, end=360),
+            DayPeriod(mode=ScheduleMode.NIGHT, start=360, end=1440),
+        ),
+    )

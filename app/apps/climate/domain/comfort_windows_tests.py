@@ -7,8 +7,10 @@ from apps.climate.domain.comfort_windows import (
     ScheduleEdit,
     StoredWindow,
     on_grid,
+    ordered,
     schedule_edit,
     window_problems,
+    window_text,
 )
 from apps.climate.domain.zone import ComfortWindow
 from apps.core.domain.errors import SettingsRejectedError
@@ -57,6 +59,11 @@ def test_week_lists_a_day_from_its_earliest_window() -> None:
     [
         (ComfortWindow(weekday=0, start=time(5, 0), end=time(6, 0)), ()),
         (ComfortWindow(weekday=0, start=time(23, 30), end=time(23, 45)), ()),
+        (ComfortWindow(weekday=0, start=time(23, 30), end=time(0, 0)), ()),
+        (
+            ComfortWindow(weekday=0, start=time(23, 0), end=time(0, 0)),
+            (SettingProblem(field='', code='overlap'),),
+        ),
         (
             ComfortWindow(weekday=0, start=time(5, 10), end=time(6, 0)),
             (SettingProblem(field='start', code='off_grid'),),
@@ -76,6 +83,8 @@ def test_week_lists_a_day_from_its_earliest_window() -> None:
     ids=[
         'before_the_day',
         'right_after',
+        'right_after_until_midnight',
+        'overlapping_the_end_until_midnight',
         'start_off_the_grid',
         'end_off_the_grid',
         'backwards',
@@ -164,3 +173,10 @@ def test_schedule_edit_refuses_a_day_with_problems(
         schedule_edit(WEEK, days, written=written)
 
     assert raised.value.problems == problems
+
+
+def test_a_window_until_midnight_reads_24_00_and_sorts_after_the_windows_of_its_day() -> None:
+    late = ComfortWindow(weekday=0, start=time(12, 0), end=time(0, 0))
+    early = ComfortWindow(weekday=0, start=time(0, 0), end=time(2, 30))
+
+    assert ([window_text(window) for window in ordered((late, early))]) == ['00:00-02:30', '12:00-24:00']

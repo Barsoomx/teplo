@@ -1776,3 +1776,9 @@ msgstr "Греет без паузы"
 
 msgid "Waits it out"
 msgstr "Ждёт конца"
+
+msgid "00:00 as the end runs the window to midnight"
+msgstr "00:00 в конце — окно до полуночи"
+
+msgid "The window must end after it starts, on the same day; 00:00 as the end means midnight"
+msgstr "Окно должно кончаться позже начала в тот же день; 00:00 в конце — это полночь"

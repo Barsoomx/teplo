@@ -1,5 +1,5 @@
 from collections.abc import Callable, Mapping
-from datetime import datetime, timedelta
+from datetime import datetime, time, timedelta
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 
 from django import template
@@ -13,7 +13,7 @@ from django.utils.html import format_html
 from django.utils.safestring import SafeString
 from django.utils.translation import gettext, gettext_lazy
 
-from apps.climate.domain.comfort_windows import WEEKDAY_FIELDS
+from apps.climate.domain.comfort_windows import MIDNIGHT_TEXT, WEEKDAY_FIELDS
 from apps.climate.domain.drive import PendingKind
 from apps.climate.domain.external_heat import FireEnd
 from apps.climate.domain.heat_sources import HeatSourceKind
@@ -27,6 +27,7 @@ from apps.climate.domain.room_intent import (
     RoomIntent,
 )
 from apps.climate.domain.week_plan import DayPeriod
+from apps.climate.domain.zone import MIDNIGHT
 from apps.devices.domain.kinds import DeviceKind
 from apps.devices.domain.readings import ClimateMode, ClimateModeWord
 from apps.notifications.domain.alerts import AlertTransition
@@ -659,11 +660,11 @@ def peak_hold_text(entry: TimelineEntry) -> str:
     if until is None:
         return str(PEAK_HOLD_OPEN if live else PEAK_HOLD_WOULD_OPEN)
 
-    time = _journaled_time(until)
-    if time is None:
+    clock = _journaled_time(until)
+    if clock is None:
         return _unknown_event(entry)
 
-    return str(PEAK_HOLD_STARTED if live else PEAK_HOLD_WOULD_START) % {'time': time}
+    return str(PEAK_HOLD_STARTED if live else PEAK_HOLD_WOULD_START) % {'time': clock}
 
 
 @register.filter
@@ -684,6 +685,11 @@ def meter_reading_text(entry: TimelineEntry) -> str:
         't1': kwh_text(t1),
         't2': kwh_text(t2),
     }
+
+
+@register.filter
+def window_end(value: time) -> str:
+    return MIDNIGHT_TEXT if value == MIDNIGHT else value.strftime('%H:%M')
 
 
 @register.filter

@@ -10,6 +10,7 @@ from apps.core.domain.settings import SettingChange, SettingProblem
 SCHEDULE = 'schedule'
 WINDOW_STEP_MINUTES = 15
 WEEKDAYS = range(7)
+MIDNIGHT_TEXT = '24:00'
 WEEKDAY_FIELDS = ('monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday')
 
 
@@ -47,7 +48,7 @@ class ScheduleEdit:
 
 
 def ordered(windows: Iterable[ComfortWindow]) -> tuple[ComfortWindow, ...]:
-    return tuple(sorted(windows, key=lambda window: (window.start, window.end)))
+    return tuple(sorted(windows, key=lambda window: (window.start_minute, window.end_minute)))
 
 
 def on_grid(moment: time) -> bool:
@@ -55,7 +56,8 @@ def on_grid(moment: time) -> bool:
 
 
 def window_text(window: ComfortWindow) -> str:
-    return f'{window.start:%H:%M}-{window.end:%H:%M}'
+    end = MIDNIGHT_TEXT if window.ends_at_midnight else f'{window.end:%H:%M}'
+    return f'{window.start:%H:%M}-{end}'
 
 
 def window_problems(day: Sequence[ComfortWindow], written: Sequence[ComfortWindow]) -> tuple[SettingProblem, ...]:
@@ -65,7 +67,7 @@ def window_problems(day: Sequence[ComfortWindow], written: Sequence[ComfortWindo
             problems.append(SettingProblem(field='start', code='off_grid'))
         if not on_grid(window.end):
             problems.append(SettingProblem(field='end', code='off_grid'))
-        if window.end <= window.start:
+        if window.end_minute <= window.start_minute:
             problems.append(SettingProblem(field='end', code='not_after_start'))
         if any(_overlap(window, other) for other in _others(day, window)):
             problems.append(SettingProblem(field='', code='overlap'))
@@ -124,4 +126,4 @@ def _others(day: Sequence[ComfortWindow], window: ComfortWindow) -> list[Comfort
 
 
 def _overlap(window: ComfortWindow, other: ComfortWindow) -> bool:
-    return other.start < window.end and window.start < other.end
+    return other.start_minute < window.end_minute and window.start_minute < other.end_minute

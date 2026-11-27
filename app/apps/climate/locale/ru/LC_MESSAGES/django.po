@@ -99,3 +99,9 @@ msgstr "Пока включено, каждый пол держит idle floor s
 
 msgid "While on, this floor heats through the T1 peak as if there were no hold, still under sheds, the write budget and holds by hand"
 msgstr "Пока включено, этот пол греет в пик Т1, как будто удержания нет, но по-прежнему подчиняется отключениям, бюджету записей и ручным изменениям"
+
+msgid "After the start; 00:00 ends the window at midnight"
+msgstr "Позже начала; 00:00 — окно до полуночи"
+
+msgid "The window must end after it starts; 00:00 as the end means midnight"
+msgstr "Окно должно кончаться позже начала; 00:00 в конце — это полночь"
