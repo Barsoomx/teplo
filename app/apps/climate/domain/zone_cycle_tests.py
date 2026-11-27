@@ -1255,7 +1255,7 @@ def test_peak_hold_withholds_the_morning_a_preheat_would_start(f_zone: ZoneSetti
         f_zone, memory, _conditions('20.0', intent=_peak()), _cycle(FIXED_START), ZoneCycleOutcome.APPLIED
     )
 
-    assert (follow_up.memory.mode, follow_up.memory.morning, follow_up.morning) == (ScheduleMode.PREHEAT, None, None)
+    assert (follow_up.memory.mode, follow_up.memory.morning, follow_up.morning) == (None, None, None)
 
 
 def test_peak_hold_drops_a_morning_in_progress(f_zone: ZoneSettings, f_morning: Morning) -> None:
