@@ -89,13 +89,13 @@ def f_empty_use_case(f_days: EnergyDayStoreStub) -> RollUpEnergyUseCase:
     return _use_case(EnergySampleSourceStub(samples={}), f_days)
 
 
-def test_roll_up_closes_a_few_past_days_a_run_and_stores_today_so_far(
+def test_roll_up_closes_a_few_past_days_a_run_newest_first_and_stores_today_so_far(
     f_use_case: RollUpEnergyUseCase,
     f_days: EnergyDayStoreStub,
 ) -> None:
-    output = f_use_case.execute(RollUpEnergyInputDTO(now=NOW))
+    output = f_use_case.execute(RollUpEnergyInputDTO(now=NOW, clock_trusted=True))
 
-    closed = (date(2026, 11, 2), date(2026, 11, 4), date(2026, 11, 5), date(2026, 11, 6))
+    closed = (date(2026, 11, 8), date(2026, 11, 7), date(2026, 11, 6), date(2026, 11, 5))
     assert (output, f_days.saved) == (
         RollUpEnergyOutputDTO(closed=closed, today=date(2026, 11, 9)),
         [
@@ -115,7 +115,7 @@ def test_roll_up_closes_yesterday_only_once_its_last_samples_are_flushed(
     f_use_case: RollUpEnergyUseCase,
     f_days: EnergyDayStoreStub,
 ) -> None:
-    output = f_use_case.execute(RollUpEnergyInputDTO(now=JUST_AFTER_MIDNIGHT))
+    output = f_use_case.execute(RollUpEnergyInputDTO(now=JUST_AFTER_MIDNIGHT, clock_trusted=True))
 
     assert (output.closed, [(record.day, record.closed) for record in f_days.saved]) == (
         (),
@@ -127,6 +127,15 @@ def test_roll_up_without_samples_stores_nothing(
     f_empty_use_case: RollUpEnergyUseCase,
     f_days: EnergyDayStoreStub,
 ) -> None:
-    output = f_empty_use_case.execute(RollUpEnergyInputDTO(now=NOW))
+    output = f_empty_use_case.execute(RollUpEnergyInputDTO(now=NOW, clock_trusted=True))
+
+    assert (output, f_days.saved) == (RollUpEnergyOutputDTO(closed=(), today=None), [])
+
+
+def test_roll_up_writes_nothing_while_the_clock_is_untrusted(
+    f_use_case: RollUpEnergyUseCase,
+    f_days: EnergyDayStoreStub,
+) -> None:
+    output = f_use_case.execute(RollUpEnergyInputDTO(now=NOW, clock_trusted=False))
 
     assert (output, f_days.saved) == (RollUpEnergyOutputDTO(closed=(), today=None), [])

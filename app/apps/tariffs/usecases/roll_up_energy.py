@@ -20,6 +20,7 @@ EARLIEST = date(2000, 1, 1)
 @dataclass(frozen=True, kw_only=True)
 class RollUpEnergyInputDTO:
     now: datetime
+    clock_trusted: bool
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -39,6 +40,9 @@ class RollUpEnergyUseCase(BaseUseCase[RollUpEnergyInputDTO, RollUpEnergyOutputDT
         return cls(ledgers=EnergyLedgers.init(), days=EnergyDayRepository())
 
     def _execute(self, input_dto: RollUpEnergyInputDTO) -> RollUpEnergyOutputDTO:
+        if not input_dto.clock_trusted:
+            return RollUpEnergyOutputDTO(closed=(), today=None)
+
         now = timezone.localtime(input_dto.now)
         today = now.date()
         ledger = self._ledgers.open(EARLIEST, today)
@@ -54,8 +58,8 @@ class RollUpEnergyUseCase(BaseUseCase[RollUpEnergyInputDTO, RollUpEnergyOutputDT
         if closing:
             logger.info(
                 'energy_days_closed',
-                first=closing[0].isoformat(),
-                last=closing[-1].isoformat(),
+                first=min(closing).isoformat(),
+                last=max(closing).isoformat(),
                 days=len(closing),
             )
         return RollUpEnergyOutputDTO(closed=closing, today=today)
@@ -73,10 +77,8 @@ class RollUpEnergyUseCase(BaseUseCase[RollUpEnergyInputDTO, RollUpEnergyOutputDT
 
 
 def _days_to_close(ledger: EnergyLedger, first: date, today: date, now: datetime) -> tuple[date, ...]:
-    pending = [
-        day for day in (first + offset * DAY for offset in range((today - first).days)) if _due(ledger, day, now)
-    ]
-    return tuple(pending[:DAYS_CLOSED_PER_RUN])
+    newest_first = (today - offset * DAY for offset in range(1, (today - first).days + 1))
+    return tuple(day for day in newest_first if _due(ledger, day, now))[:DAYS_CLOSED_PER_RUN]
 
 
 def _due(ledger: EnergyLedger, day: date, now: datetime) -> bool:

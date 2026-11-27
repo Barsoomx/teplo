@@ -190,7 +190,8 @@ def flush_samples() -> object:
 
 
 def roll_up_energy() -> object:
-    return RollUpEnergyUseCase.init().execute(RollUpEnergyInputDTO(now=timezone.now()))
+    reading = read_clock(clock_trust_source())
+    return RollUpEnergyUseCase.init().execute(RollUpEnergyInputDTO(now=reading.now, clock_trusted=reading.trusted))
 
 
 def report_energy() -> object:
