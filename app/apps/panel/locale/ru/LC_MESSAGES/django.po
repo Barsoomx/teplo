@@ -882,9 +882,6 @@ msgstr "Этот приоритет уже у другой нагрузки"
 msgid "Use a time on the quarter hour: :00, :15, :30 or :45"
 msgstr "Время с шагом 15 минут: :00, :15, :30 или :45"
 
-msgid "The window must end after it starts, on the same day"
-msgstr "Окно должно заканчиваться позже начала, в тот же день"
-
 msgid "Comfort windows of a day must not overlap"
 msgstr "Окна комфорта одного дня не должны пересекаться"
 
@@ -1781,4 +1778,4 @@ msgid "00:00 as the end runs the window to midnight"
 msgstr "00:00 в конце — окно до полуночи"
 
 msgid "The window must end after it starts, on the same day; 00:00 as the end means midnight"
-msgstr "Окно должно кончаться позже начала в тот же день; 00:00 в конце — это полночь"
+msgstr "Окно должно заканчиваться позже начала, в тот же день; 00:00 в конце — это полночь"

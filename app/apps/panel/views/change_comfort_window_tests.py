@@ -91,7 +91,7 @@ def test_window_that_ends_before_it_starts_is_explained_in_the_open_window(
     content = response.content.decode()
     assert (
         response.status_code,
-        'Окно должно заканчиваться позже начала, в тот же день' in content,
+        'Окно должно заканчиваться позже начала, в тот же день; 00:00 в конце — это полночь' in content,
         '<details class="window" open>' in content,
         ('value="07:00"' in content, 'value="06:00"' in content),
         m_backwards_change_use_case.init.call_count,
