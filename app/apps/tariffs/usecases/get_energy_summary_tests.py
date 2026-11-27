@@ -1,3 +1,4 @@
+from dataclasses import replace
 from datetime import date, datetime, time, timedelta
 from decimal import Decimal
 from zoneinfo import ZoneInfo
@@ -74,20 +75,25 @@ def _hours(hour: int) -> tuple[Decimal, ...]:
 ROWS = {
     date(2026, 11, 19): EnergyTally(
         amount=EnergyAmount(t1_kwh=Decimal('0.1'), t2_kwh=Decimal(0), cost=Decimal('1.0')),
-        covered_minutes=1,
+        covered_minutes=1440,
         span_minutes=1440,
         hourly=_hours(7),
     ),
     date(2026, 11, 20): EnergyTally(
         amount=EnergyAmount(t1_kwh=Decimal(0), t2_kwh=Decimal('0.1'), cost=Decimal('0.5')),
-        covered_minutes=1,
+        covered_minutes=1440,
         span_minutes=1440,
         hourly=_hours(12),
     ),
 }
+PARTLY_SEEN_ROWS = {day: replace(tally, covered_minutes=1360) for day, tally in ROWS.items()}
 
 
-def _use_case(readings: list[MeterReadingRecord], days: tuple[date, ...]) -> GetEnergySummaryUseCase:
+def _use_case(
+    readings: list[MeterReadingRecord],
+    days: tuple[date, ...],
+    rows: dict[date, EnergyTally] = ROWS,
+) -> GetEnergySummaryUseCase:
     return GetEnergySummaryUseCase(
         readings=MeterReadingStoreStub(readings=readings),
         ledgers=EnergyLedgers(
@@ -98,7 +104,7 @@ def _use_case(readings: list[MeterReadingRecord], days: tuple[date, ...]) -> Get
                 records={
                     day: EnergyDayRecord(
                         day=day,
-                        tally=ROWS[day],
+                        tally=rows[day],
                         basis=BASIS.day_key(day),
                         closed=True,
                         computed_at=NOW,
@@ -113,6 +119,11 @@ def _use_case(readings: list[MeterReadingRecord], days: tuple[date, ...]) -> Get
 @pytest.fixture
 def f_use_case() -> GetEnergySummaryUseCase:
     return _use_case([LAST, PREVIOUS], (date(2026, 11, 19), date(2026, 11, 20)))
+
+
+@pytest.fixture
+def f_partly_seen_use_case() -> GetEnergySummaryUseCase:
+    return _use_case([LAST, PREVIOUS], (date(2026, 11, 19), date(2026, 11, 20)), PARTLY_SEEN_ROWS)
 
 
 @pytest.fixture
@@ -149,7 +160,7 @@ def test_summary_corrects_the_month_since_the_last_readings_and_projects_its_res
             reading=LAST,
             seen=EnergyTally(
                 amount=EnergyAmount(t1_kwh=Decimal('0.1'), t2_kwh=Decimal('0.1'), cost=Decimal('1.5')),
-                covered_minutes=2,
+                covered_minutes=2 * 1440,
                 span_minutes=3 * 1440,
                 hourly=tuple(hourly),
             ),
@@ -175,7 +186,7 @@ def test_summary_corrects_the_month_since_the_last_readings_and_projects_its_res
                 day=date(2026, 11, 20),
                 amount=ROWS[date(2026, 11, 20)].amount,
                 shown=EnergyAmount(t1_kwh=Decimal('0.000'), t2_kwh=Decimal('0.122'), cost=Decimal('0.61')),
-                coverage=Decimal('0.0007'),
+                coverage=Decimal('1.0000'),
                 partial_share=Decimal('0.0000'),
                 closed=True,
                 pending=False,
@@ -184,7 +195,7 @@ def test_summary_corrects_the_month_since_the_last_readings_and_projects_its_res
                 day=date(2026, 11, 19),
                 amount=ROWS[date(2026, 11, 19)].amount,
                 shown=EnergyAmount(t1_kwh=Decimal('0.122'), t2_kwh=Decimal('0.000'), cost=Decimal('1.22')),
-                coverage=Decimal('0.0007'),
+                coverage=Decimal('1.0000'),
                 partial_share=Decimal('0.0000'),
                 closed=True,
                 pending=False,
@@ -192,6 +203,14 @@ def test_summary_corrects_the_month_since_the_last_readings_and_projects_its_res
         ),
         pending_days=(),
     )
+
+
+def test_summary_projects_the_month_evenly_from_the_reading_when_no_recent_day_was_seen_in_full(
+    f_partly_seen_use_case: GetEnergySummaryUseCase,
+) -> None:
+    output = f_partly_seen_use_case.execute(GetEnergySummaryInputDTO(now=NOW))
+
+    assert (None if output.forecast is None else output.forecast.basis) == ForecastBasis.SINCE_READING
 
 
 def test_summary_counts_nothing_for_a_day_still_to_be_rolled_up_and_names_it(

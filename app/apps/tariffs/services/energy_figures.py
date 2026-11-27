@@ -6,6 +6,7 @@ from django.utils import timezone
 
 from apps.tariffs.domain.energy import NO_HOURS, EnergyAmount, EnergyTally, mean_hours
 from apps.tariffs.domain.meter import (
+    FULL_COVERAGE,
     RECENT_PERIOD,
     Calibration,
     EnergyForecast,
@@ -97,6 +98,11 @@ def _profile_days(ledger: EnergyLedger, today: date) -> list[tuple[Decimal, ...]
     days: list[tuple[Decimal, ...]] = []
     for offset in range(1, PROFILE_DAYS + 1):
         record = ledger.stored(today - timedelta(days=offset))
-        if record is not None and ledger.settled(record) and record.tally.hourly != NO_HOURS:
+        if record is not None and ledger.settled(record) and _seen_in_full(record.tally):
             days.append(record.tally.hourly)
     return days
+
+
+def _seen_in_full(tally: EnergyTally) -> bool:
+    coverage = tally.coverage
+    return tally.hourly != NO_HOURS and coverage is not None and coverage >= FULL_COVERAGE

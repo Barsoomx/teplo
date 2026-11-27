@@ -86,7 +86,7 @@ ROWS = {
         date(2026, 11, 19),
         EnergyTally(
             amount=EnergyAmount(t1_kwh=Decimal('0.1'), t2_kwh=Decimal(0), cost=Decimal('1.0')),
-            covered_minutes=1,
+            covered_minutes=1440,
             span_minutes=1440,
             hourly=_hours(7),
         ),
@@ -95,7 +95,7 @@ ROWS = {
         YESTERDAY,
         EnergyTally(
             amount=EnergyAmount(t1_kwh=Decimal(0), t2_kwh=Decimal('0.1'), cost=Decimal('0.5')),
-            covered_minutes=1,
+            covered_minutes=1440,
             span_minutes=1440,
             hourly=_hours(12),
         ),
@@ -198,7 +198,7 @@ def test_report_sends_yesterday_corrected_with_the_month_so_far_and_its_forecast
         day=YESTERDAY,
         amount=EnergyAmount(t1_kwh=Decimal('0.000'), t2_kwh=Decimal('0.122'), cost=Decimal('0.61')),
         corrected=True,
-        coverage=Decimal('0.0007'),
+        coverage=Decimal('1.0000'),
         since=LAST.taken_at,
         since_cost=Decimal('1.83'),
         forecast=EnergyForecast(
@@ -224,7 +224,7 @@ def test_report_before_the_first_readings_sends_teplo_s_own_count_of_yesterday(
             day=YESTERDAY,
             amount=EnergyAmount(t1_kwh=Decimal('0.000'), t2_kwh=Decimal('0.100'), cost=Decimal('0.50')),
             corrected=False,
-            coverage=Decimal('0.0007'),
+            coverage=Decimal('1.0000'),
             since=None,
             since_cost=None,
             forecast=None,
