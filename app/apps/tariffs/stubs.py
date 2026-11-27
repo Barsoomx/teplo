@@ -35,7 +35,7 @@ class EnergySampleSourceStub:
         self._reads.append((start, end))
         return {minute: sample for minute, sample in self._samples.items() if start <= minute < end}
 
-    def first_sample_at(self, plan: PhasePlan) -> datetime | None:  # noqa: ARG002
+    def first_minute(self, plan: PhasePlan) -> datetime | None:  # noqa: ARG002
         return min(self._samples, default=None)
 
 
@@ -82,3 +82,17 @@ class MeterReadingStoreStub:
         )
         self._readings.append(reading)
         return reading
+
+    def update(self, reading_id: int, draft: MeterReadingDraft) -> MeterReadingRecord:
+        reading = MeterReadingRecord(
+            id=reading_id,
+            taken_at=draft.taken_at,
+            t1_kwh=draft.t1_kwh,
+            t2_kwh=draft.t2_kwh,
+            note=draft.note,
+        )
+        self._readings = [reading if stored.id == reading_id else stored for stored in self._readings]
+        return reading
+
+    def delete(self, reading_id: int) -> None:
+        self._readings = [stored for stored in self._readings if stored.id != reading_id]

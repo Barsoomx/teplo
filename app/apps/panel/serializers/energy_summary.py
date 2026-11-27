@@ -39,6 +39,12 @@ class EnergySinceSerializer(serializers.Serializer):
     reading = MeterReadingSerializer()
     seen = EnergyAmountSerializer(source='seen.amount')
     coverage = serializers.DecimalField(max_digits=None, decimal_places=4, source='seen.coverage', allow_null=True)
+    partial_share = serializers.DecimalField(
+        max_digits=None,
+        decimal_places=4,
+        source='seen.partial_share',
+        allow_null=True,
+    )
     shown = EnergyAmountSerializer()
     meter = MeterValuesSerializer()
 
@@ -50,6 +56,8 @@ class CalibrationSerializer(serializers.Serializer):
     seen_kwh = kwh_field()
     since = serializers.DateTimeField()
     until = serializers.DateTimeField()
+    coverage = serializers.DecimalField(max_digits=None, decimal_places=4, allow_null=True)
+    rough = serializers.BooleanField()
 
 
 class EnergyForecastSerializer(serializers.Serializer):
@@ -61,8 +69,11 @@ class EnergyForecastSerializer(serializers.Serializer):
 class EnergyDaySerializer(serializers.Serializer):
     day = serializers.DateField()
     amount = EnergyAmountSerializer()
+    shown = EnergyAmountSerializer(allow_null=True)
     coverage = serializers.DecimalField(max_digits=None, decimal_places=4, allow_null=True)
+    partial_share = serializers.DecimalField(max_digits=None, decimal_places=4, allow_null=True)
     closed = serializers.BooleanField()
+    pending = serializers.BooleanField()
 
 
 class EnergySummarySerializer(serializers.Serializer):
@@ -74,5 +85,7 @@ class EnergySummarySerializer(serializers.Serializer):
     readings = MeterReadingSerializer(many=True)
     since = EnergySinceSerializer(allow_null=True)
     calibration = CalibrationSerializer(allow_null=True)
+    calibration_pending = serializers.BooleanField()
     forecast = EnergyForecastSerializer(allow_null=True)
     days = EnergyDaySerializer(many=True)
+    pending_days = serializers.ListField(child=serializers.DateField())

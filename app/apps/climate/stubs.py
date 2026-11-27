@@ -24,6 +24,7 @@ from apps.climate.domain.zone import ComfortWindow, ZoneSettings
 from apps.climate.domain.zone_config import ZoneConfig, ZoneConfigRecord
 from apps.house.domain.errors import RoomNotFoundError
 from apps.presence.domain.occupancy import Occupancy
+from apps.tariffs.domain.tariff import PeakSpan
 
 ZoneStamp = tuple[str, str, datetime]
 
@@ -89,11 +90,15 @@ class ClimateGatesStoreStub:
 
 
 class PeakStoreStub:
-    def __init__(self, until: datetime | None) -> None:
-        self._until = until
+    def __init__(self, span: PeakSpan | None) -> None:
+        self._span = span
 
-    def peak_until(self, now: datetime) -> datetime | None:
-        return None if self._until is None or self._until <= now else self._until
+    def peak_at(self, now: datetime) -> PeakSpan | None:
+        span = self._span
+        if span is None or (span.until is not None and span.until <= now):
+            return None
+
+        return span
 
 
 class ZoneLearningStoreStub:

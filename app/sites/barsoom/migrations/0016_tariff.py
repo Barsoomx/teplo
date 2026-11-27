@@ -13,6 +13,7 @@ SCHEDULES = (
     ('День 7–23', datetime(2022, 11, 14, tzinfo=MOSCOW), ((time(7), time(23)),)),
     ('Т1 6–10', datetime(2026, 11, 27, tzinfo=MOSCOW), ((time(6), time(10)),)),
 )
+MOVED_TO_THE_READING = datetime(2026, 11, 27, 19, 22, tzinfo=MOSCOW)
 READING_TAKEN_AT = datetime(2026, 11, 18, 19, 59, tzinfo=MOSCOW)
 READING = {'t1_kwh': Decimal('58176.154'), 't2_kwh': Decimal('25169.259'), 'note': 'Нартис-300'}
 
@@ -33,7 +34,7 @@ def seed_tariff(apps: StateApps, _schema_editor: BaseDatabaseSchemaEditor) -> No
 def remove_tariff(apps: StateApps, _schema_editor: BaseDatabaseSchemaEditor) -> None:
     apps.get_model('tariffs', 'MeterReading').objects.filter(taken_at=READING_TAKEN_AT).delete()
     apps.get_model('tariffs', 'TariffSchedule').objects.filter(
-        valid_from__in=[valid_from for _name, valid_from, _intervals in SCHEDULES],
+        valid_from__in=[*(valid_from for _name, valid_from, _intervals in SCHEDULES), MOVED_TO_THE_READING],
     ).delete()
 
 

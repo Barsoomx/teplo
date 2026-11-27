@@ -1,12 +1,17 @@
 from collections.abc import Iterator
-from datetime import time
+from datetime import datetime, time
+from decimal import Decimal
+from zoneinfo import ZoneInfo
 
 import pytest
 from django.contrib.auth.models import User
 from django.test import Client
 from django.utils import translation
+from freezegun import freeze_time
 
-from apps.tariffs.models import TariffPeak, TariffSchedule
+from apps.tariffs.factories import MeterReadingFactory
+from apps.tariffs.models import MeterReading, TariffPeak, TariffSchedule
+from apps.telemetry.models import JournalEntry
 
 pytestmark = pytest.mark.django_db
 
@@ -64,4 +69,99 @@ def test_admin_refuses_t1_intervals_that_overlap_or_end_before_they_start(
         200,
         True,
         False,
+    )
+
+
+MOSCOW = ZoneInfo('Europe/Moscow')
+READING_POSTED = {
+    'taken_at_0': '2026-11-27',
+    'taken_at_1': '19:22:00',
+    't1_kwh': '58480.135',
+    't2_kwh': '25316.042',
+    'note': '',
+}
+
+
+@pytest.fixture
+def f_reading() -> MeterReading:
+    return MeterReadingFactory.create(
+        taken_at=datetime(2026, 11, 18, 19, 59, tzinfo=MOSCOW),
+        t1_kwh=Decimal('58176.154'),
+        t2_kwh=Decimal('25169.259'),
+    )
+
+
+@freeze_time('2026-11-27T17:00:00Z')
+def test_admin_records_a_reading_through_the_panel_s_checks_and_journal(
+    f_admin_client: Client,
+    f_reading: MeterReading,
+) -> None:
+    response = f_admin_client.post('/admin/tariffs/meterreading/add/', READING_POSTED)
+
+    assert (
+        response.status_code,
+        sorted(MeterReading.objects.values_list('t1_kwh', flat=True)),
+        list(JournalEntry.objects.values_list('kind', flat=True)),
+    ) == (302, [f_reading.t1_kwh, Decimal('58480.135')], ['meter_reading_recorded'])
+
+
+@pytest.mark.parametrize(
+    ('posted', 'message'),
+    [
+        ({'taken_at_1': '20:01:00'}, 'Показания не могут быть сняты позже текущей минуты'),
+        ({'t1_kwh': '58000.000'}, 'Меньше предыдущих показаний: счётчик только прибавляет'),
+    ],
+    ids=['after_the_current_minute', 'below_the_reading_before'],
+)
+@freeze_time('2026-11-27T17:00:30Z')
+def test_admin_refuses_a_reading_the_panel_would_refuse(
+    f_admin_client: Client,
+    f_reading: MeterReading,
+    posted: dict[str, str],
+    message: str,
+) -> None:
+    response = f_admin_client.post('/admin/tariffs/meterreading/add/', {**READING_POSTED, **posted})
+
+    assert (
+        response.status_code,
+        message in response.content.decode(),
+        MeterReading.objects.exclude(pk=f_reading.pk).exists(),
+        JournalEntry.objects.exists(),
+    ) == (200, True, False, False)
+
+
+@freeze_time('2026-11-27T17:00:00Z')
+def test_admin_corrects_a_reading_checked_against_the_others_but_not_itself(
+    f_admin_client: Client,
+    f_reading: MeterReading,
+) -> None:
+    response = f_admin_client.post(
+        f'/admin/tariffs/meterreading/{f_reading.pk}/change/',
+        {
+            'taken_at_0': '2026-11-18',
+            'taken_at_1': '19:59:00',
+            't1_kwh': '58170.000',
+            't2_kwh': '25169.259',
+            'note': 'x',
+        },
+    )
+
+    assert (
+        response.status_code,
+        MeterReading.objects.get(pk=f_reading.pk).t1_kwh,
+        list(JournalEntry.objects.values_list('kind', flat=True)),
+    ) == (302, Decimal('58170.000'), ['meter_reading_corrected'])
+
+
+def test_admin_deletes_a_reading_through_the_journal(f_admin_client: Client, f_reading: MeterReading) -> None:
+    response = f_admin_client.post(f'/admin/tariffs/meterreading/{f_reading.pk}/delete/', {'post': 'yes'})
+
+    assert (
+        response.status_code,
+        MeterReading.objects.exists(),
+        list(JournalEntry.objects.values_list('kind', flat=True)),
+    ) == (
+        302,
+        False,
+        ['meter_reading_deleted'],
     )

@@ -1311,3 +1311,32 @@ def test_peak_hold_drops_an_early_stop_watch(f_live_zone: ZoneSettings, f_watche
     )
 
     assert (follow_up.memory.stop, follow_up.stop) == (None, None)
+
+
+@pytest.mark.parametrize(
+    ('night', 'starts'),
+    [(NO_INTENT, True), (_peak(), False)],
+    ids=['night_the_thermostat_kept', 'night_the_peak_held_at_idle'],
+)
+def test_preheat_starting_right_as_the_peak_ends_is_a_morning_only_after_a_night_the_thermostat_kept(
+    f_zone: ZoneSettings,
+    night: ZoneIntent,
+    starts: bool,
+) -> None:
+    zone = replace(
+        f_zone, windows=tuple(ComfortWindow(weekday=day, start=time(13), end=time(23, 30)) for day in range(7))
+    )
+    before = _follow(
+        zone,
+        ZoneMemory(path=ControlPath.AIR_DRY_RUN, mode=ScheduleMode.NIGHT),
+        _conditions('20.0', intent=night),
+        _cycle(PEAK_ENDS - timedelta(minutes=1)),
+        ZoneCycleOutcome.APPLIED,
+    )
+
+    follow_up = _follow(zone, before.memory, _conditions('20.0'), _cycle(PEAK_ENDS), ZoneCycleOutcome.APPLIED)
+
+    assert (before.memory.mode, follow_up.memory.morning is not None) == (
+        ScheduleMode.NIGHT if starts else None,
+        starts,
+    )

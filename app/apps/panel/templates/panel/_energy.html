@@ -1,7 +1,7 @@
 {% load i18n panel_format %}<div class="energy" id="energy">
   <h1 class="page-title">{% translate 'Electricity' %}</h1>
   {% if energy.schedule %}
-  <p class="page-note">{% icon 'zap' %}<span>{% blocktranslate with name=energy.schedule.name t1=energy.schedule.t1_price|floatformat:2 t2=energy.schedule.t2_price|floatformat:2 %}Tariff “{{ name }}”: T1 {{ t1 }} ₽/kWh, T2 {{ t2 }} ₽/kWh.{% endblocktranslate %}{% if energy.register == 't1' and energy.peak_until %} {% blocktranslate with time=energy.peak_until|time:'H:i' %}Now T1 until {{ time }}.{% endblocktranslate %}{% elif energy.register == 't2' %} {% translate 'Now T2.' %}{% endif %}</span></p>
+  <p class="page-note">{% icon 'zap' %}<span>{% blocktranslate with name=energy.schedule.name t1=energy.schedule.t1_price|floatformat:2 t2=energy.schedule.t2_price|floatformat:2 %}Tariff “{{ name }}”: T1 {{ t1 }} ₽/kWh, T2 {{ t2 }} ₽/kWh.{% endblocktranslate %}{% if energy.register == 't1' and energy.peak_until %} {% blocktranslate with time=energy.peak_until|time:'H:i' %}Now T1 until {{ time }}.{% endblocktranslate %}{% elif energy.register == 't1' %} {% translate 'Now T1.' %}{% elif energy.register == 't2' %} {% translate 'Now T2.' %}{% endif %}</span></p>
   {% else %}
   <p class="page-note">{% icon 'triangle-alert' %}<span>{% translate 'No tariff yet: add a tariff schedule in the admin and teplo counts the rubles.' %}</span></p>
   {% endif %}
@@ -15,25 +15,30 @@
         <div class="energy-figure"><dt>{% translate 'Cost' %}</dt><dd>{% blocktranslate with cost=since.shown.cost|floatformat:'0g' %}{{ cost }} ₽{% endblocktranslate %}</dd></div>
       </dl>
       <p class="energy-meter">{% blocktranslate with t1=since.meter.t1_kwh|floatformat:'1g' t2=since.meter.t2_kwh|floatformat:'1g' %}The meter now, as teplo estimates it: T1 {{ t1 }}, T2 {{ t2 }} kWh{% endblocktranslate %}</p>
-      {% if energy.forecast %}<p class="energy-forecast">{% blocktranslate with until=energy.forecast.period_end|date:'j E' cost=energy.forecast.amount.cost|floatformat:'0g' t1=energy.forecast.amount.t1_kwh|floatformat:'0g' t2=energy.forecast.amount.t2_kwh|floatformat:'0g' %}Forecast for the month until {{ until }}: {{ cost }} ₽ (T1 {{ t1 }} kWh, T2 {{ t2 }} kWh){% endblocktranslate %}<span class="settings-hint"> · {% if energy.forecast.basis == 'since_reading' %}{% translate 'by the average since the readings' %}{% else %}{% translate 'by the average of the last 7 days' %}{% endif %}</span></p>{% endif %}
-      <p class="settings-hint">{% if energy.calibration %}{% blocktranslate with share=energy.calibration.seen_share|percent_text factor=energy.calibration.factor|floatformat:2 %}teplo sees {{ share }}% of the meter, correction ×{{ factor }}{% endblocktranslate %}{% else %}{% translate 'The correction appears once the readings are entered a second time' %}{% endif %}</p>
-      {% if since.seen.coverage is not None %}<p class="settings-hint">{% blocktranslate with coverage=since.seen.coverage|percent_text %}teplo has the current of {{ coverage }}% of the minutes since then; a missing minute counts nothing{% endblocktranslate %}</p>{% endif %}
+      {% if energy.forecast %}{% with forecast=energy.forecast %}{% if forecast.basis == 'period_ended' %}
+      <p class="energy-forecast">{% blocktranslate with until=forecast.period_end|date:'j E' cost=forecast.amount.cost|floatformat:'0g' t1=forecast.amount.t1_kwh|floatformat:'0g' t2=forecast.amount.t2_kwh|floatformat:'0g' %}The month ended on {{ until }}: {{ cost }} ₽ (T1 {{ t1 }} kWh, T2 {{ t2 }} kWh). Enter the new readings.{% endblocktranslate %}</p>
+      {% else %}
+      <p class="energy-forecast">{% blocktranslate with until=forecast.period_end|date:'j E' cost=forecast.amount.cost|floatformat:'0g' t1=forecast.amount.t1_kwh|floatformat:'0g' t2=forecast.amount.t2_kwh|floatformat:'0g' %}Forecast for the month until {{ until }}: {{ cost }} ₽ (T1 {{ t1 }} kWh, T2 {{ t2 }} kWh){% endblocktranslate %}<span class="settings-hint"> · {% if forecast.basis == 'since_reading' %}{% translate 'by the average since the readings' %}{% else %}{% translate 'by the hours of the last 7 days, at the tariff in force' %}{% endif %}</span></p>
+      {% endif %}{% endwith %}{% endif %}
+      <p class="settings-hint">{% if energy.calibration %}{% blocktranslate with share=energy.calibration.seen_share|percent_text factor=energy.calibration.factor|floatformat:2 %}teplo sees {{ share }}% of the meter, correction ×{{ factor }}{% endblocktranslate %}{% if energy.calibration.rough and energy.calibration.coverage is not None %} · {% blocktranslate with coverage=energy.calibration.coverage|percent_text %}rough: teplo saw {{ coverage }}% of the minutes between the readings{% endblocktranslate %}{% endif %}{% elif energy.calibration_pending %}{% translate 'The correction comes once teplo has counted the days between the readings again' %}{% else %}{% translate 'The correction appears once the readings are entered a second time' %}{% endif %}</p>
+      {% if since.seen.coverage is not None %}<p class="settings-hint">{% blocktranslate with coverage=since.seen.coverage|percent_text %}teplo has the current of {{ coverage }}% of the minutes since then; a missing minute counts nothing{% endblocktranslate %}{% if since.seen.partial_minutes %} · {% blocktranslate with partial=since.seen.partial_share|percent_text %}{{ partial }}% only from some of the clamps, not counted{% endblocktranslate %}{% endif %}</p>{% endif %}
+      {% if energy.pending_days %}<p class="settings-hint">{% blocktranslate with days=energy.pending_days|length %}Days still being counted again, left out of the sums for now: {{ days }}{% endblocktranslate %}</p>{% endif %}
+      <p class="energy-note">{% icon 'eye' %}<span>{% blocktranslate with voltage=energy.voltage|floatformat:'-1' %}teplo counts from the current of each minute at {{ voltage }} V: the clamps sit on the inputs of the stabilizers and a phase without a clamp is estimated from its loads, so this is an estimate; the correction from the last two readings brings it to the meter.{% endblocktranslate %}</span></p>
     </article>
   </section>
-  {% endwith %}{% else %}
-  <p class="page-empty">{% translate 'Enter the meter readings below: teplo counts the month from them.' %}</p>
-  {% endif %}
+  {% endwith %}{% endif %}
   <section class="settings-section" aria-labelledby="meter-reading-title">
     <h2 class="section-title" id="meter-reading-title">{% translate 'Meter readings' %}</h2>
     <article class="settings-card" id="meter-reading">
+      {% if not energy.since %}<p class="settings-hint">{% translate 'Enter the meter readings below: teplo counts the month from them.' %}</p>{% endif %}
       <form class="settings-form" hx-post="{% url 'panel:record-meter-reading' %}" hx-target="#energy" hx-swap="outerHTML" hx-disabled-elt="find button">
         {% csrf_token %}
         {% include 'panel/_form_errors.html' with form=reading_form %}
-        <div class="field-grid">
+        <div class="energy-form-grid">
           {% translate 'Taken at' as label %}{% include 'panel/_field.html' with field=reading_form.taken_at %}
           {% translate 'T1, kWh' as label %}{% include 'panel/_field.html' with field=reading_form.t1_kwh %}
           {% translate 'T2, kWh' as label %}{% include 'panel/_field.html' with field=reading_form.t2_kwh %}
-          {% translate 'Note' as label %}{% include 'panel/_field.html' with field=reading_form.note %}
+          <div class="energy-form-wide">{% translate 'Note' as label %}{% include 'panel/_field.html' with field=reading_form.note %}</div>
         </div>
         <div class="settings-foot">
           <button class="button" type="submit">{% translate 'Save the readings' %}</button>
@@ -45,18 +50,20 @@
         {% for reading in energy.readings %}<li>{% blocktranslate with moment=reading.taken_at|date:'j E Y H:i' t1=reading.t1_kwh|kwh_text t2=reading.t2_kwh|kwh_text %}{{ moment }}: T1 {{ t1 }}, T2 {{ t2 }} kWh{% endblocktranslate %}{% if reading.note %} · {{ reading.note }}{% endif %}</li>{% endfor %}
       </ul>
       {% endif %}
+      {% if not energy.since %}<p class="energy-note">{% icon 'eye' %}<span>{% blocktranslate with voltage=energy.voltage|floatformat:'-1' %}teplo counts from the current of each minute at {{ voltage }} V: the clamps sit on the inputs of the stabilizers and a phase without a clamp is estimated from its loads, so this is an estimate; the correction from the last two readings brings it to the meter.{% endblocktranslate %}</span></p>{% endif %}
     </article>
   </section>
   {% if energy.days %}
   <section class="settings-section" aria-labelledby="energy-days-title">
-    <h2 class="section-title" id="energy-days-title">{% translate 'By day, as teplo counts it, without the correction' %}</h2>
-    <table class="energy-log">
-      <thead><tr><th scope="col">{% translate 'Day' %}</th><th scope="col">{% translate 'T1, kWh' %}</th><th scope="col">{% translate 'T2, kWh' %}</th><th scope="col">₽</th><th scope="col">{% translate 'Minutes seen' %}</th></tr></thead>
-      <tbody>
-        {% for day in energy.days %}<tr><th scope="row">{{ day.day|date:'j E' }}{% if not day.closed %} <span class="settings-hint">{% translate 'so far' %}</span>{% endif %}</th><td>{{ day.amount.t1_kwh|floatformat:'1g' }}</td><td>{{ day.amount.t2_kwh|floatformat:'1g' }}</td><td>{{ day.amount.cost|floatformat:'0g' }}</td><td>{% if day.coverage is not None %}{{ day.coverage|percent_text }}%{% endif %}</td></tr>{% endfor %}
-      </tbody>
-    </table>
+    <h2 class="section-title" id="energy-days-title">{% if energy.calibration %}{% blocktranslate with factor=energy.calibration.factor|floatformat:2 since=energy.calibration.since|date:'d.m' until=energy.calibration.until|date:'d.m' %}By day, with the correction ×{{ factor }} from the readings of {{ since }}–{{ until }}{% endblocktranslate %}{% else %}{% translate 'By day, as teplo counts it, without the correction' %}{% endif %}</h2>
+    <article class="settings-card energy-log-card">
+      <table class="energy-log">
+        <thead><tr><th scope="col">{% translate 'Day' %}</th><th scope="col">{% translate 'T1, kWh' %}</th><th scope="col">{% translate 'T2, kWh' %}</th><th scope="col">₽</th><th scope="col">{% translate 'Minutes seen' %}</th></tr></thead>
+        <tbody>
+          {% for day in energy.days %}{% with amount=day.shown|default:day.amount %}<tr><th scope="row"><span class="energy-day">{{ day.day|date:'j E' }}</span>{% if day.pending %} <span class="settings-hint">{% translate 'being counted again' %}</span>{% elif not day.closed %} <span class="settings-hint">{% translate 'so far' %}</span>{% endif %}{% if day.shown %}<span class="energy-raw">{% blocktranslate with kwh=day.amount.total_kwh|floatformat:'1g' %}teplo: {{ kwh }} kWh{% endblocktranslate %}</span>{% endif %}</th><td>{{ amount.t1_kwh|floatformat:'1g' }}</td><td>{{ amount.t2_kwh|floatformat:'1g' }}</td><td>{{ amount.cost|floatformat:'0g' }}</td><td>{% if day.coverage is not None %}{{ day.coverage|percent_text }}%{% endif %}</td></tr>{% endwith %}{% endfor %}
+        </tbody>
+      </table>
+    </article>
   </section>
   {% endif %}
-  <p class="page-note">{% icon 'eye' %}<span>{% blocktranslate with voltage=energy.voltage|floatformat:'-1' %}teplo counts from the current of each minute at {{ voltage }} V: the clamps sit on the inputs of the stabilizers and a phase without a clamp is estimated from its loads, so this is an estimate; the correction from the last two readings brings it to the meter.{% endblocktranslate %}</span></p>
 </div>

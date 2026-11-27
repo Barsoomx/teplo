@@ -5,7 +5,7 @@ from decimal import Decimal
 
 from apps.power.domain.control import LoadControl
 from apps.power.domain.estimate import PhaseEstimate
-from apps.power.domain.ev_detection import EvWatch
+from apps.power.domain.ev_detection import EvWatch, OpenEvCharge
 from apps.power.domain.load_status import LoadReading, LoadStatus
 from apps.power.domain.loads import MEASURED_PHASES, LearnedPhase, LiveShed, LoadPhase, LoadRecord
 from apps.power.domain.meter_watch import MeterWatch
@@ -103,9 +103,10 @@ class GuardState:
     learning: LearningState
     ev: tuple[EvWatch, ...]
     shedding: ShedState
+    ev_pending: tuple[OpenEvCharge, ...] = ()
 
     @classmethod
-    def started(cls, loads: GuardLoads, at: float) -> 'GuardState':
+    def started(cls, loads: GuardLoads, at: float, ev_pending: tuple[OpenEvCharge, ...] = ()) -> 'GuardState':
         return cls(
             loads=loads,
             phases=PhaseState.started(at),
@@ -113,6 +114,7 @@ class GuardState:
             learning=LearningState(),
             ev=(),
             shedding=ShedState(),
+            ev_pending=ev_pending,
         )
 
     @property

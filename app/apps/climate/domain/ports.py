@@ -23,6 +23,7 @@ from apps.climate.domain.write_guard import WriteReservation
 from apps.climate.domain.zone import ComfortWindow, ZoneSettings
 from apps.climate.domain.zone_config import ZoneConfig, ZoneConfigRecord
 from apps.presence.domain.occupancy import Occupancy
+from apps.tariffs.domain.tariff import PeakSpan
 
 
 class ZoneStore(Protocol):
@@ -48,7 +49,7 @@ class ClimateGatesStore(Protocol):
 
 
 class PeakStore(Protocol):
-    def peak_until(self, now: datetime) -> datetime | None: ...
+    def peak_at(self, now: datetime) -> PeakSpan | None: ...
 
 
 class ClimateSensorsStore(Protocol):

@@ -56,6 +56,7 @@ from apps.power.services.guard_book import GuardBook
 from apps.power.services.load_switcher import LoadSwitcher
 from apps.power.stubs import (
     DeviceDirectoryStub,
+    EvChargeJournalStub,
     LoadSettingsStoreStub,
     LoadStoreStub,
     SourceSwitchStub,
@@ -308,6 +309,7 @@ def _house(
                 plugs=plugs,
                 climate_units=climate_units,
                 book=book,
+                ev_journal=EvChargeJournalStub(charges=()),
                 clock=clock,
                 dispatcher=dispatcher,
             ),
@@ -945,6 +947,7 @@ def f_guard_after_its_first_second() -> Guard:
             plugs=plugs,
             climate_units=ClimateUnitStateStore(unavailable_after=UNAVAILABLE_AFTER, clock=clock),
             book=book,
+            ev_journal=EvChargeJournalStub(charges=()),
             clock=clock,
             dispatcher=EventDispatcher(),
         ),

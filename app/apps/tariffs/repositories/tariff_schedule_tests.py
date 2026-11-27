@@ -4,7 +4,7 @@ from zoneinfo import ZoneInfo
 
 import pytest
 
-from apps.tariffs.domain.tariff import PeakInterval, TariffSchedule
+from apps.tariffs.domain.tariff import PeakInterval, PeakSpan, TariffSchedule
 from apps.tariffs.factories import TariffPeakFactory, TariffScheduleFactory
 from apps.tariffs.repositories.tariff_schedule import TariffScheduleRepository
 
@@ -35,16 +35,11 @@ def test_book_reads_every_schedule_with_its_t1_intervals_in_the_house_time_zone(
 
 
 @pytest.mark.usefixtures('stored_schedule')
-def test_peak_until_reads_the_end_of_the_peak_from_the_stored_schedules() -> None:
-    assert TariffScheduleRepository.peak_until(datetime(2026, 11, 28, 7, 0, tzinfo=MOSCOW)) == datetime(
-        2026,
-        11,
-        28,
-        10,
-        0,
-        tzinfo=MOSCOW,
+def test_peak_reads_the_end_of_the_peak_from_the_stored_schedules() -> None:
+    assert TariffScheduleRepository.peak_at(datetime(2026, 11, 28, 7, 0, tzinfo=MOSCOW)) == PeakSpan(
+        until=datetime(2026, 11, 28, 10, 0, tzinfo=MOSCOW),
     )
 
 
-def test_peak_until_without_a_schedule_is_none() -> None:
-    assert TariffScheduleRepository.peak_until(datetime(2026, 11, 28, 7, 0, tzinfo=MOSCOW)) is None
+def test_no_peak_without_a_schedule() -> None:
+    assert TariffScheduleRepository.peak_at(datetime(2026, 11, 28, 7, 0, tzinfo=MOSCOW)) is None

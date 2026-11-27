@@ -1,4 +1,5 @@
-from dataclasses import dataclass
+from collections.abc import Callable
+from dataclasses import dataclass, replace
 from datetime import datetime
 from decimal import Decimal
 from functools import partial
@@ -112,6 +113,7 @@ class RunHeatingCycleUseCase(BaseUseCase[RunHeatingCycleInputDTO, RunHeatingCycl
         writes: WriteGate,
         transaction: Transaction,
         dry_run: bool,
+        clock: Callable[[], datetime],
         dispatcher: EventDispatcher = event_dispatcher,
     ) -> None:
         super().__init__(dispatcher=dispatcher)
@@ -127,6 +129,7 @@ class RunHeatingCycleUseCase(BaseUseCase[RunHeatingCycleInputDTO, RunHeatingCycl
         self._writes = writes
         self._transaction = transaction
         self._dry_run = dry_run
+        self._clock = clock
 
     @classmethod
     def init(cls) -> 'RunHeatingCycleUseCase':
@@ -143,6 +146,7 @@ class RunHeatingCycleUseCase(BaseUseCase[RunHeatingCycleInputDTO, RunHeatingCycl
             writes=zone_write_gate,
             transaction=DatabaseTransaction(),
             dry_run=settings.TEPLO_DRY_RUN,
+            clock=timezone.now,
         )
 
     def _execute(self, input_dto: RunHeatingCycleInputDTO) -> RunHeatingCycleOutputDTO:
@@ -270,7 +274,7 @@ class RunHeatingCycleUseCase(BaseUseCase[RunHeatingCycleInputDTO, RunHeatingCycl
         zones = tuple(sorted(slug for slug, intent in zone_intents.items() if intent.peak is not None))
         logger.info(
             'peak_floor_hold_started',
-            until=peak.until.isoformat(),
+            until=None if peak.until is None else peak.until.isoformat(),
             live=peak.live,
             zones=list(zones),
         )
@@ -399,6 +403,11 @@ class RunHeatingCycleUseCase(BaseUseCase[RunHeatingCycleInputDTO, RunHeatingCycl
         read_at: float,
     ) -> ZoneCycleOutcome:
         run = self._plan(zone, conditions, cycle, held=zone.slug in self._gate.held_zones(), read_at=read_at)
+        peak = conditions.intent.peak
+        if run.decision.peak_held and peak is not None and peak.over(self._clock()):
+            logger.info('zone_peak_hold_expired', zone=zone.slug)
+            conditions = replace(conditions, intent=replace(conditions.intent, peak=None))
+            run = self._plan(zone, conditions, cycle, held=zone.slug in self._gate.held_zones(), read_at=read_at)
         outcome = self._drive(run, permits, cycle.now, read_at=read_at)
         follow_up = follow_zone(zone, run.memory, run.decision, outcome, conditions, cycle)
         follow_up = self._journal_air_dry_run(zone, run.memory, follow_up, cycle.now)

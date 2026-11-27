@@ -24,6 +24,20 @@ class MeterReadingRepository:
             ),
         )
 
+    @staticmethod
+    def update(reading_id: int, draft: MeterReadingDraft) -> MeterReadingRecord:
+        MeterReading.objects.filter(pk=reading_id).update(
+            taken_at=draft.taken_at,
+            t1_kwh=draft.t1_kwh,
+            t2_kwh=draft.t2_kwh,
+            note=draft.note,
+        )
+        return _record(MeterReading.objects.get(pk=reading_id))
+
+    @staticmethod
+    def delete(reading_id: int) -> None:
+        MeterReading.objects.filter(pk=reading_id).delete()
+
 
 def _record(reading: MeterReading) -> MeterReadingRecord:
     return MeterReadingRecord(

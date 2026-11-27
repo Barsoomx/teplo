@@ -68,8 +68,8 @@ class RoomIntentReader:
         if not clock_trusted:
             return None
 
-        until = self._peaks.peak_until(now)
-        return None if until is None else PeakHold(until=until, live=live)
+        span = self._peaks.peak_at(now)
+        return None if span is None else PeakHold(until=span.until, live=live)
 
     def backed_up(self, intents: RoomIntents) -> frozenset[str]:
         return frozenset(

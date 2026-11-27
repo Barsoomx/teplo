@@ -4,7 +4,14 @@ from decimal import Decimal
 
 import pytest
 
-from apps.power.domain.ev_detection import EvDetection, EvWatch, detect_ev
+from apps.power.domain.ev_detection import (
+    EvDetection,
+    EvResumption,
+    EvWatch,
+    OpenEvCharge,
+    detect_ev,
+    resume_charges,
+)
 from apps.power.domain.load_status import LoadStatus
 from apps.power.domain.loads import LoadKind, LoadPhase, ShedReason
 from apps.power.domain.phase_learning import LoadChange
@@ -161,8 +168,8 @@ def test_a_rise_a_load_change_explains_is_not_watched(f_rise_on_l3: list[PhaseSa
 
 @pytest.mark.parametrize(
     'f_samples',
-    [_samples(980, 1003, {980: '4.0', 1000: '13.5'}), _samples(980, 1003, {980: '4.0', 1000: '26.5'})],
-    ids=['under_ten_amperes', 'over_twenty_two_amperes'],
+    [_samples(980, 1003, {980: '4.0', 1000: '13.5'}), _samples(980, 1003, {980: '4.0', 1000: '44.5'})],
+    ids=['under_ten_amperes', 'over_forty_amperes'],
     indirect=True,
 )
 def test_a_rise_outside_the_charging_currents_is_not_watched(f_samples: list[PhaseSample]) -> None:
@@ -366,3 +373,40 @@ def test_a_drop_to_the_level_before_the_rise_less_the_guards_sheds_is_held_as_a_
         started=(),
         stopped=(),
     )
+
+
+def test_a_car_starting_at_full_current_behind_a_stabilizer_is_watched() -> None:
+    samples = _samples(980, 1003, {980: '3.0', 1000: '38.5'})
+
+    assert detect_ev([], samples, [], RISE_SEEN_AT, sheds=(), loads=()) == EvDetection(
+        watches=(replace(WATCHED, before=Decimal('3.0'), step=Decimal('35.5')),),
+        started=(),
+        stopped=(),
+    )
+
+
+OPEN_CHARGE = OpenEvCharge(phase=LoadPhase.L1, amps=Decimal('35.5'), before=Decimal('3.0'))
+RESUMED = EvWatch(
+    phase=LoadPhase.L1,
+    since=5.0,
+    until=5.0,
+    before=Decimal('3.0'),
+    step=Decimal('35.5'),
+    charging=True,
+)
+
+
+@pytest.mark.parametrize(
+    ('currents', 'expected'),
+    [
+        ({LoadPhase.L1: Decimal('19.2')}, EvResumption(watches=(RESUMED,), pending=(), dropped=())),
+        ({LoadPhase.L1: Decimal('7.5')}, EvResumption(watches=(), pending=(), dropped=(RESUMED,))),
+        ({LoadPhase.L3: Decimal('7.5')}, EvResumption(watches=(), pending=(OPEN_CHARGE,), dropped=())),
+    ],
+    ids=['still_charging_at_a_lower_current', 'charge_ended_while_teplo_was_down', 'phase_not_read_yet'],
+)
+def test_a_charge_open_in_the_journal_resumes_while_its_phase_still_draws_a_charge(
+    currents: dict[LoadPhase, Decimal],
+    expected: EvResumption,
+) -> None:
+    assert resume_charges((OPEN_CHARGE,), currents, sheds=(), at=5.0) == expected

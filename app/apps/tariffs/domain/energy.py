@@ -1,17 +1,28 @@
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, tzinfo
 from decimal import ROUND_HALF_UP, Decimal
+from enum import StrEnum
 
 from apps.tariffs.domain.tariff import Register, SegmentIndex, TariffSegment
 
 MINUTE = timedelta(minutes=1)
+HALF_MINUTE = timedelta(seconds=30)
+HOURS = 24
 WATTS_PER_KILOWATT = Decimal(1000)
 MINUTES_PER_HOUR = Decimal(60)
 KWH_STEP = Decimal('0.001')
 COST_STEP = Decimal('0.01')
 SHARE_STEP = Decimal('0.0001')
 ZERO = Decimal(0)
+NO_HOURS = (ZERO,) * HOURS
+ENERGY_RULE = 'minute-mid;all-clamps;parts-by-setpoint'
+
+
+class MinuteCover(StrEnum):
+    FULL = 'full'
+    PARTIAL = 'partial'
+    NONE = 'none'
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -21,29 +32,45 @@ class PhasePlan:
     base_amps: Decimal
     plugs: tuple[str, ...]
     units: tuple[tuple[str, Decimal], ...]
+    floors: tuple[tuple[str, Decimal], ...]
     voltage: Decimal
 
     @property
     def key(self) -> str:
-        units = ','.join(f'{slug}={amps}' for slug, amps in self.units)
         return '|'.join(
             (
+                ENERGY_RULE,
                 ','.join(self.clamped),
                 self.estimated or '',
                 str(self.base_amps),
                 ','.join(self.plugs),
-                units,
+                ','.join(f'{slug}={amps}' for slug, amps in self.units),
+                ','.join(f'{slug}={amps}' for slug, amps in self.floors),
                 str(self.voltage),
             ),
         )
 
 
 @dataclass(frozen=True, kw_only=True)
+class HeaterReading:
+    on: bool
+    setpoint: Decimal | None
+    temperature: Decimal | None
+
+    @property
+    def heats(self) -> bool:
+        if not self.on or self.setpoint is None or self.temperature is None:
+            return False
+
+        return self.temperature < self.setpoint
+
+
+@dataclass(frozen=True, kw_only=True)
 class MinuteSample:
     phases: Mapping[str, Decimal] = field(default_factory=dict)
-    estimate: Decimal | None = None
     plugs: Mapping[str, Decimal] = field(default_factory=dict)
-    units: Mapping[str, bool] = field(default_factory=dict)
+    units: Mapping[str, HeaterReading] = field(default_factory=dict)
+    floors: Mapping[str, HeaterReading] = field(default_factory=dict)
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -78,43 +105,55 @@ class EnergyTally:
     amount: EnergyAmount
     covered_minutes: int
     span_minutes: int
+    partial_minutes: int = 0
+    hourly: tuple[Decimal, ...] = NO_HOURS
 
     @property
     def coverage(self) -> Decimal | None:
-        if self.span_minutes <= 0:
-            return None
+        return _share(self.covered_minutes, self.span_minutes)
 
-        return share(Decimal(self.covered_minutes) / Decimal(self.span_minutes))
+    @property
+    def partial_share(self) -> Decimal | None:
+        return _share(self.partial_minutes, self.span_minutes)
 
     def plus(self, other: 'EnergyTally') -> 'EnergyTally':
         return EnergyTally(
             amount=self.amount.plus(other.amount),
             covered_minutes=self.covered_minutes + other.covered_minutes,
             span_minutes=self.span_minutes + other.span_minutes,
+            partial_minutes=self.partial_minutes + other.partial_minutes,
+            hourly=tuple(mine + theirs for mine, theirs in zip(self.hourly, other.hourly, strict=True)),
         )
 
 
 NO_TALLY = EnergyTally(amount=NO_ENERGY, covered_minutes=0, span_minutes=0)
 
 
+def uncovered(start: datetime, end: datetime) -> EnergyTally:
+    return EnergyTally(amount=NO_ENERGY, covered_minutes=0, span_minutes=_minutes(start, end))
+
+
+def minute_cover(sample: MinuteSample, plan: PhasePlan) -> MinuteCover:
+    present = sum(1 for phase in plan.clamped if phase in sample.phases)
+    if present == 0:
+        return MinuteCover.NONE
+
+    return MinuteCover.FULL if present == len(plan.clamped) else MinuteCover.PARTIAL
+
+
 def minute_amps(sample: MinuteSample, plan: PhasePlan) -> Decimal | None:
-    measured = [sample.phases[phase] for phase in plan.clamped if phase in sample.phases]
-    if not measured:
+    if minute_cover(sample, plan) is not MinuteCover.FULL:
         return None
 
-    return sum(measured, ZERO) + estimated_amps(sample, plan)
+    return sum((sample.phases[phase] for phase in plan.clamped), ZERO) + estimated_amps(sample, plan)
 
 
 def estimated_amps(sample: MinuteSample, plan: PhasePlan) -> Decimal:
     if plan.estimated is None:
         return ZERO
 
-    if sample.estimate is not None:
-        return sample.estimate
-
     plugs = sum((sample.plugs.get(slug, ZERO) for slug in plan.plugs), ZERO)
-    units = sum((amps for slug, amps in plan.units if sample.units.get(slug, False)), ZERO)
-    return plan.base_amps + plugs + units
+    return plan.base_amps + plugs + _heating(sample.units, plan.units) + _heating(sample.floors, plan.floors)
 
 
 def tally_energy(
@@ -124,20 +163,26 @@ def tally_energy(
     *,
     start: datetime,
     end: datetime,
+    zone: tzinfo,
 ) -> EnergyTally:
     index = SegmentIndex.init(segments)
     t1 = t2 = cost = ZERO
-    covered = 0
+    covered = partial = 0
+    hourly = list(NO_HOURS)
     for minute, sample in samples.items():
         if not start <= minute < end:
             continue
 
+        cover = minute_cover(sample, plan)
+        if cover is MinuteCover.PARTIAL:
+            partial += 1
         amps = minute_amps(sample, plan)
         if amps is None:
             continue
 
         covered += 1
         energy = amps * plan.voltage / WATTS_PER_KILOWATT / MINUTES_PER_HOUR
+        hourly[minute.astimezone(zone).hour] += energy
         segment = index.at(minute)
         if segment is not None and segment.register is Register.T1:
             t1 += energy
@@ -148,8 +193,17 @@ def tally_energy(
     return EnergyTally(
         amount=EnergyAmount(t1_kwh=t1, t2_kwh=t2, cost=cost),
         covered_minutes=covered,
-        span_minutes=max(0, int((end - start) / MINUTE)),
+        span_minutes=_minutes(start, end),
+        partial_minutes=partial,
+        hourly=tuple(hourly),
     )
+
+
+def mean_hours(days: Sequence[tuple[Decimal, ...]]) -> tuple[Decimal, ...]:
+    if not days:
+        return NO_HOURS
+
+    return tuple(sum((day[hour] for day in days), ZERO) / len(days) for hour in range(HOURS))
 
 
 def kwh(value: Decimal) -> Decimal:
@@ -162,3 +216,18 @@ def rubles(value: Decimal) -> Decimal:
 
 def share(value: Decimal) -> Decimal:
     return value.quantize(SHARE_STEP, rounding=ROUND_HALF_UP)
+
+
+def _heating(readings: Mapping[str, HeaterReading], amps: Sequence[tuple[str, Decimal]]) -> Decimal:
+    return sum((current for slug, current in amps if slug in readings and readings[slug].heats), ZERO)
+
+
+def _share(part: int, whole: int) -> Decimal | None:
+    if whole <= 0:
+        return None
+
+    return share(Decimal(part) / Decimal(whole))
+
+
+def _minutes(start: datetime, end: datetime) -> int:
+    return max(0, int((end - start) / MINUTE))

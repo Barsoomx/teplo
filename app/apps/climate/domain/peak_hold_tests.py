@@ -62,3 +62,16 @@ def test_peak_leaves_a_floor_switched_off() -> None:
     off = ThermostatTarget(power=False, setpoint=None)
 
     assert peak_held_target(BATHROOM, off, HELD) == off
+
+
+@pytest.mark.parametrize(
+    ('peak', 'now', 'over'),
+    [
+        (HELD, PEAK_ENDS - timedelta(seconds=1), False),
+        (HELD, PEAK_ENDS, True),
+        (PeakHold(until=None, live=True), PEAK_ENDS + timedelta(days=3), False),
+    ],
+    ids=['before_its_end', 'at_its_end', 'without_an_end'],
+)
+def test_peak_is_over_once_its_end_has_come(peak: PeakHold, now: datetime, over: bool) -> None:
+    assert peak.over(now) is over

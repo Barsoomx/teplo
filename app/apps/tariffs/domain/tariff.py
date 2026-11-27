@@ -45,6 +45,11 @@ class TariffSchedule:
 
 
 @dataclass(frozen=True, kw_only=True)
+class PeakSpan:
+    until: datetime | None
+
+
+@dataclass(frozen=True, kw_only=True)
 class TariffSegment:
     start: datetime
     end: datetime
@@ -102,17 +107,27 @@ class TariffBook:
                 segments.append(TariffSegment(start=low, end=high, register=register, price=price))
         return tuple(segments)
 
-    def peak_until(self, moment: datetime) -> datetime | None:
+    def peak_at(self, moment: datetime) -> 'PeakSpan | None':
         if self.register_at(moment) is not Register.T1:
             return None
 
-        until = moment
         for segment in self.segments(moment, moment + PEAK_HORIZON):
             if segment.register is not Register.T1 or segment.price is None:
-                break
+                return PeakSpan(until=segment.start)
 
-            until = segment.end
-        return until
+        return PeakSpan(until=None)
+
+    def peak_until(self, moment: datetime) -> datetime | None:
+        span = self.peak_at(moment)
+        return None if span is None else span.until
+
+    def schedules_between(self, start: datetime, end: datetime) -> tuple[TariffSchedule, ...]:
+        first = self.schedule_at(start)
+        later = sorted(
+            (schedule for schedule in self.schedules if start < schedule.valid_from < end),
+            key=lambda schedule: schedule.valid_from,
+        )
+        return tuple(later) if first is None else (first, *later)
 
     def _boundaries(self, start: datetime, end: datetime) -> set[datetime]:
         boundaries = {start, end}

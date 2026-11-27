@@ -1,4 +1,4 @@
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import timedelta
 from decimal import Decimal
@@ -11,7 +11,7 @@ from apps.power.domain.phase_samples import PhaseSample, level_at
 from apps.power.domain.shedding import SETTLE, Shed
 
 EV_STEP_MIN = Decimal(10)
-EV_STEP_MAX = Decimal(22)
+EV_STEP_MAX = Decimal(40)
 EV_RISE = timedelta(seconds=15)
 EV_HOLD = timedelta(minutes=5)
 EV_BACK = Decimal(3)
@@ -28,6 +28,20 @@ class EvWatch:
     relief: Decimal = Decimal(0)
     switched_off: Decimal = Decimal(0)
     drop_seen_at: float | None = None
+
+
+@dataclass(frozen=True, kw_only=True)
+class OpenEvCharge:
+    phase: LoadPhase
+    amps: Decimal
+    before: Decimal
+
+
+@dataclass(frozen=True, kw_only=True)
+class EvResumption:
+    watches: tuple[EvWatch, ...]
+    pending: tuple[OpenEvCharge, ...]
+    dropped: tuple[EvWatch, ...]
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -75,6 +89,35 @@ def detect_ev(
         ),
         stopped=tuple(watch for phase, watch in previous.items() if watch.charging and not _charging(current[phase])),
     )
+
+
+def resume_charges(
+    pending: Sequence[OpenEvCharge],
+    currents: Mapping[LoadPhase, Decimal],
+    *,
+    sheds: Sequence[Shed],
+    at: float,
+) -> EvResumption:
+    watches: list[EvWatch] = []
+    dropped: list[EvWatch] = []
+    waiting: list[OpenEvCharge] = []
+    for charge in pending:
+        current = currents.get(charge.phase)
+        if current is None:
+            waiting.append(charge)
+            continue
+
+        watch = EvWatch(
+            phase=charge.phase,
+            since=at,
+            until=at,
+            before=charge.before,
+            step=charge.amps,
+            charging=True,
+            relief=_guard_sheds(sheds, charge.phase, at).relief,
+        )
+        (watches if current >= charge.before + EV_STEP_MIN else dropped).append(watch)
+    return EvResumption(watches=tuple(watches), pending=tuple(waiting), dropped=tuple(dropped))
 
 
 def _follow(

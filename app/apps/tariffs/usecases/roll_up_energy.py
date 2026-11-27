@@ -5,17 +5,16 @@ import structlog
 from django.utils import timezone
 
 from apps.core.domain.usecases.base import BaseUseCase
-from apps.tariffs.domain.ports import EnergyDayRecord, EnergyDayStore, EnergySampleSource, PhasePlanSource
+from apps.tariffs.domain.ports import EnergyDayRecord, EnergyDayStore
 from apps.tariffs.domain.tariff import DAY, day_start
 from apps.tariffs.repositories.energy_day import EnergyDayRepository
-from apps.tariffs.repositories.energy_sample import EnergySampleRepository
 from apps.tariffs.services.energy_ledger import EnergyLedger, EnergyLedgers
-from apps.tariffs.services.phase_plan import PhasePlanReader
 
 logger = structlog.get_logger(__name__)
 
 DAYS_CLOSED_PER_RUN = 4
 CLOSE_AFTER = timedelta(minutes=10)
+EARLIEST = date(2000, 1, 1)
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -30,40 +29,27 @@ class RollUpEnergyOutputDTO:
 
 
 class RollUpEnergyUseCase(BaseUseCase[RollUpEnergyInputDTO, RollUpEnergyOutputDTO]):
-    def __init__(
-        self,
-        ledgers: EnergyLedgers,
-        plans: PhasePlanSource,
-        samples: EnergySampleSource,
-        days: EnergyDayStore,
-    ) -> None:
+    def __init__(self, ledgers: EnergyLedgers, days: EnergyDayStore) -> None:
         super().__init__()
         self._ledgers = ledgers
-        self._plans = plans
-        self._samples = samples
         self._days = days
 
     @classmethod
     def init(cls) -> 'RollUpEnergyUseCase':
-        return cls(
-            ledgers=EnergyLedgers.init(),
-            plans=PhasePlanReader.init(),
-            samples=EnergySampleRepository(),
-            days=EnergyDayRepository(),
-        )
+        return cls(ledgers=EnergyLedgers.init(), days=EnergyDayRepository())
 
     def _execute(self, input_dto: RollUpEnergyInputDTO) -> RollUpEnergyOutputDTO:
         now = timezone.localtime(input_dto.now)
-        first_at = self._samples.first_sample_at(self._plans.plan())
-        if first_at is None:
+        today = now.date()
+        ledger = self._ledgers.open(EARLIEST, today)
+        first = ledger.first_day
+        if first is None:
             return RollUpEnergyOutputDTO(closed=(), today=None)
 
-        today = now.date()
-        first = timezone.localtime(first_at).date()
-        ledger = self._ledgers.open(first, today)
         closing = _days_to_close(ledger, first, today, now)
+        zone = ledger.basis.book.zone
         for day in closing:
-            self._save(ledger, day, day_start(day + DAY, ledger.basis.book.zone), now, closed=True)
+            self._save(ledger, day, day_start(day + DAY, zone), now, closed=True)
         self._save(ledger, today, now, now, closed=False)
         if closing:
             logger.info(
@@ -79,7 +65,7 @@ class RollUpEnergyUseCase(BaseUseCase[RollUpEnergyInputDTO, RollUpEnergyOutputDT
             EnergyDayRecord(
                 day=day,
                 tally=ledger.counted(day_start(day, ledger.basis.book.zone), end),
-                basis=ledger.basis.key,
+                basis=ledger.basis.day_key(day),
                 closed=closed,
                 computed_at=now,
             ),

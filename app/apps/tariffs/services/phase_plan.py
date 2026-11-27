@@ -37,9 +37,16 @@ class PhasePlanReader:
             plugs=tuple(sorted(record.device_slug for record in on_estimated if record.kind is LoadKind.PLUG)),
             units=tuple(
                 sorted(
-                    (record.device_slug, record.effective_amps(control.default_amps))
+                    (record.device_slug, record.rated_amps or record.effective_amps(control.default_amps))
                     for record in on_estimated
                     if record.kind is LoadKind.SOURCE
+                ),
+            ),
+            floors=tuple(
+                sorted(
+                    (record.device_slug, record.effective_amps(control.default_amps))
+                    for record in on_estimated
+                    if record.kind is LoadKind.ZONE
                 ),
             ),
             voltage=self._voltage.nominal_voltage(),

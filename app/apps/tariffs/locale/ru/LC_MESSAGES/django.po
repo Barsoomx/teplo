@@ -25,3 +25,22 @@ msgstr "Часы Т1"
 
 msgid "coverage"
 msgstr "покрытие"
+
+msgid "The readings cannot be taken later than the current minute"
+msgstr "Показания не могут быть сняты позже текущей минуты"
+
+msgid "Readings of this moment are already entered"
+msgstr "Показания на этот момент уже введены"
+
+msgid "Below the readings before it: the meter only counts up"
+msgstr "Меньше предыдущих показаний: счётчик только прибавляет"
+
+msgid "Above the readings after it: the meter only counts up"
+msgstr "Больше следующих показаний: счётчик только прибавляет"
+
+#, python-format
+msgid "Not saved: %(problems)s"
+msgstr "Не сохранено: %(problems)s"
+
+msgid "Not saved: check the values"
+msgstr "Не сохранено: проверьте значения"

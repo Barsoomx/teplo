@@ -7,8 +7,11 @@ from apps.climate.domain.zone import ZoneSettings
 
 @dataclass(frozen=True, kw_only=True)
 class PeakHold:
-    until: datetime
+    until: datetime | None
     live: bool
+
+    def over(self, now: datetime) -> bool:
+        return self.until is not None and now >= self.until
 
 
 def peak_held_target(zone: ZoneSettings, target: ThermostatTarget, peak: PeakHold | None) -> ThermostatTarget:

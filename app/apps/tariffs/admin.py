@@ -1,15 +1,35 @@
 from decimal import Decimal
+from typing import Any
 
 from django import forms
-from django.contrib import admin
+from django.contrib import admin, messages
+from django.db.models import QuerySet
 from django.http import HttpRequest
+from django.utils import timezone
 from django.utils.translation import gettext_lazy
 
+from apps.core.domain.errors import SettingsRejectedError
+from apps.tariffs.domain.meter import reading_problems
 from apps.tariffs.domain.tariff import PeakInterval
 from apps.tariffs.domain.tariff_config import ends_after_start, peak_problems
 from apps.tariffs.models import EnergyDay, MeterReading, TariffPeak, TariffSchedule
+from apps.tariffs.repositories.meter_reading import MeterReadingRepository
+from apps.tariffs.usecases.delete_meter_reading import DeleteMeterReadingInputDTO, DeleteMeterReadingUseCase
+from apps.tariffs.usecases.record_meter_reading import (
+    RecordMeterReadingInputDTO,
+    RecordMeterReadingUseCase,
+    meter_reading_draft,
+)
 
 PEAKS_OVERLAP = gettext_lazy('The T1 intervals of a schedule must not overlap')
+READING_PROBLEMS = {
+    'in_future': gettext_lazy('The readings cannot be taken later than the current minute'),
+    'reading_taken': gettext_lazy('Readings of this moment are already entered'),
+    'below_previous_reading': gettext_lazy('Below the readings before it: the meter only counts up'),
+    'above_next_reading': gettext_lazy('Above the readings after it: the meter only counts up'),
+}
+READING_REFUSED = gettext_lazy('Not saved: %(problems)s')
+UNKNOWN_READING_PROBLEM = gettext_lazy('Not saved: check the values')
 SHARE_PERCENT = Decimal(100)
 
 
@@ -45,9 +65,58 @@ class TariffScheduleAdmin(admin.ModelAdmin):
         return ', '.join(str(peak) for peak in obj.peaks.all()) or '—'
 
 
+class MeterReadingAdminForm(forms.ModelForm):
+    class Meta:
+        model = MeterReading
+        fields = ('taken_at', 't1_kwh', 't2_kwh', 'note')
+
+    def clean(self) -> dict[str, Any]:
+        super().clean()
+        data = self.cleaned_data
+        if any(data.get(field) is None for field in ('taken_at', 't1_kwh', 't2_kwh')):
+            return data
+
+        draft = meter_reading_draft(data['taken_at'], data['t1_kwh'], data['t2_kwh'], data.get('note') or '')
+        others = [reading for reading in MeterReadingRepository.readings() if reading.id != self.instance.pk]
+        for problem in reading_problems(draft, others, timezone.now()):
+            self.add_error(
+                problem.field if problem.field in self.fields else None,
+                str(READING_PROBLEMS.get(problem.code, UNKNOWN_READING_PROBLEM)),
+            )
+        return data
+
+
 @admin.register(MeterReading)
 class MeterReadingAdmin(admin.ModelAdmin):
+    form = MeterReadingAdminForm
     list_display = ('taken_at', 't1_kwh', 't2_kwh', 'note')
+
+    def save_model(self, request: HttpRequest, obj: MeterReading, form: forms.ModelForm, change: bool) -> None:  # noqa: ARG002
+        try:
+            output = RecordMeterReadingUseCase.init().execute(
+                RecordMeterReadingInputDTO(
+                    taken_at=obj.taken_at,
+                    t1_kwh=obj.t1_kwh,
+                    t2_kwh=obj.t2_kwh,
+                    note=obj.note,
+                    now=timezone.now(),
+                    reading_id=obj.pk if change else None,
+                ),
+            )
+        except SettingsRejectedError as error:
+            codes = ', '.join(str(READING_PROBLEMS.get(problem.code, problem.code)) for problem in error.problems)
+            self.message_user(request, str(READING_REFUSED) % {'problems': codes}, messages.ERROR)
+            return
+
+        obj.pk = output.reading.id
+
+    def delete_model(self, request: HttpRequest, obj: MeterReading) -> None:  # noqa: ARG002
+        DeleteMeterReadingUseCase.init().execute(DeleteMeterReadingInputDTO(reading_id=obj.pk, now=timezone.now()))
+
+    def delete_queryset(self, request: HttpRequest, queryset: QuerySet[MeterReading]) -> None:  # noqa: ARG002
+        use_case = DeleteMeterReadingUseCase.init()
+        for reading_id in queryset.values_list('pk', flat=True):
+            use_case.execute(DeleteMeterReadingInputDTO(reading_id=reading_id, now=timezone.now()))
 
 
 @admin.register(EnergyDay)

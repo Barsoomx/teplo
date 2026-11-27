@@ -5,7 +5,7 @@ from decimal import Decimal
 from django.utils import timezone
 
 from apps.core.domain.usecases.base import BaseUseCase
-from apps.tariffs.domain.energy import EnergyAmount, EnergyTally
+from apps.tariffs.domain.energy import NO_HOURS, EnergyAmount, EnergyTally, mean_hours
 from apps.tariffs.domain.meter import (
     RECENT_PERIOD,
     Calibration,
@@ -14,9 +14,10 @@ from apps.tariffs.domain.meter import (
     MeterReadingRecord,
     MeterValues,
     calibrate,
+    flat_profile,
     forecast,
-    forecast_basis,
     meter_now,
+    period_end,
 )
 from apps.tariffs.domain.ports import MeterReadingStore
 from apps.tariffs.domain.tariff import Register, TariffSchedule
@@ -24,6 +25,7 @@ from apps.tariffs.repositories.meter_reading import MeterReadingRepository
 from apps.tariffs.services.energy_ledger import EnergyLedger, EnergyLedgers
 
 DAYS_LOGGED = 31
+PROFILE_DAYS = 7
 READINGS_LISTED = 6
 NO_CORRECTION = Decimal(1)
 
@@ -45,8 +47,11 @@ class EnergySince:
 class EnergyDayRow:
     day: date
     amount: EnergyAmount
+    shown: EnergyAmount | None
     coverage: Decimal | None
+    partial_share: Decimal | None
     closed: bool
+    pending: bool
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -59,8 +64,10 @@ class GetEnergySummaryOutputDTO:
     readings: tuple[MeterReadingRecord, ...]
     since: EnergySince | None
     calibration: Calibration | None
+    calibration_pending: bool
     forecast: EnergyForecast | None
     days: tuple[EnergyDayRow, ...]
+    pending_days: tuple[date, ...]
 
 
 class GetEnergySummaryUseCase(BaseUseCase[GetEnergySummaryInputDTO, GetEnergySummaryOutputDTO]):
@@ -80,7 +87,7 @@ class GetEnergySummaryUseCase(BaseUseCase[GetEnergySummaryInputDTO, GetEnergySum
         previous = readings[-2] if len(readings) > 1 else None
         ledger = self._ledgers.open(_first_day(now, previous, last), now.date())
         book = ledger.basis.book
-        calibration = None if previous is None or last is None else self._calibration(ledger, previous, last)
+        calibration, calibration_pending = _calibration(ledger, previous, last)
         factor = NO_CORRECTION if calibration is None else calibration.factor
         since = None if last is None else _since(ledger, last, now, factor)
         return GetEnergySummaryOutputDTO(
@@ -92,23 +99,33 @@ class GetEnergySummaryUseCase(BaseUseCase[GetEnergySummaryInputDTO, GetEnergySum
             readings=tuple(reversed(readings[-READINGS_LISTED:])),
             since=since,
             calibration=calibration,
+            calibration_pending=calibration_pending,
             forecast=None if last is None or since is None else _forecast(ledger, last, since, now, factor),
-            days=_days(ledger, now.date()),
+            days=_days(ledger, now.date(), None if calibration is None else calibration.factor),
+            pending_days=tuple(sorted(ledger.pending)),
         )
-
-    @staticmethod
-    def _calibration(
-        ledger: EnergyLedger,
-        previous: MeterReadingRecord,
-        last: MeterReadingRecord,
-    ) -> Calibration | None:
-        return calibrate(previous, last, ledger.between(previous.taken_at, last.taken_at).amount)
 
 
 def _first_day(now: datetime, previous: MeterReadingRecord | None, last: MeterReadingRecord | None) -> date:
     moments = [now - RECENT_PERIOD, now - timedelta(days=DAYS_LOGGED)]
     moments.extend(reading.taken_at for reading in (previous, last) if reading is not None)
     return timezone.localtime(min(moments)).date()
+
+
+def _calibration(
+    ledger: EnergyLedger,
+    previous: MeterReadingRecord | None,
+    last: MeterReadingRecord | None,
+) -> tuple[Calibration | None, bool]:
+    if previous is None or last is None:
+        return None, False
+
+    pending = ledger.pending
+    seen = ledger.between(previous.taken_at, last.taken_at)
+    if ledger.pending - pending:
+        return None, True
+
+    return calibrate(previous, last, seen), False
 
 
 def _since(ledger: EnergyLedger, last: MeterReadingRecord, now: datetime, factor: Decimal) -> EnergySince:
@@ -124,27 +141,41 @@ def _forecast(
     now: datetime,
     factor: Decimal,
 ) -> EnergyForecast | None:
-    elapsed = now - last.taken_at
-    basis = forecast_basis(elapsed)
-    if basis is ForecastBasis.SINCE_READING:
-        rate_amount, rate_span = since.seen.amount, elapsed
+    end = period_end(last)
+    if now >= end:
+        ended = ledger.between(last.taken_at, end).amount.scaled(factor).rounded()
+        return EnergyForecast(amount=ended, period_end=end, basis=ForecastBasis.PERIOD_ENDED)
+
+    days = _profile_days(ledger, now.date())
+    if days:
+        profile, basis = mean_hours(days), ForecastBasis.LAST_7_DAYS
     else:
-        rate_amount, rate_span = ledger.between(now - RECENT_PERIOD, now).amount, RECENT_PERIOD
+        flat = flat_profile(since.seen.amount, now - last.taken_at)
+        if flat is None:
+            return None
+
+        profile, basis = flat, ForecastBasis.SINCE_READING
     estimate = forecast(
         last,
         now,
-        since=since.seen.amount.scaled(factor),
-        rate_amount=rate_amount.scaled(factor),
-        rate_span=rate_span,
+        so_far=since.seen.amount.scaled(factor),
+        profile=tuple(hour * factor for hour in profile),
         basis=basis,
+        book=ledger.basis.book,
     )
-    if estimate is None:
-        return None
-
     return EnergyForecast(amount=estimate.amount.rounded(), period_end=estimate.period_end, basis=estimate.basis)
 
 
-def _days(ledger: EnergyLedger, today: date) -> tuple[EnergyDayRow, ...]:
+def _profile_days(ledger: EnergyLedger, today: date) -> list[tuple[Decimal, ...]]:
+    days: list[tuple[Decimal, ...]] = []
+    for offset in range(1, PROFILE_DAYS + 1):
+        record = ledger.stored(today - timedelta(days=offset))
+        if record is not None and ledger.settled(record) and record.tally.hourly != NO_HOURS:
+            days.append(record.tally.hourly)
+    return days
+
+
+def _days(ledger: EnergyLedger, today: date, factor: Decimal | None) -> tuple[EnergyDayRow, ...]:
     rows: list[EnergyDayRow] = []
     for offset in range(DAYS_LOGGED):
         day = today - timedelta(days=offset)
@@ -154,8 +185,11 @@ def _days(ledger: EnergyLedger, today: date) -> tuple[EnergyDayRow, ...]:
                 EnergyDayRow(
                     day=day,
                     amount=record.tally.amount,
+                    shown=None if factor is None else record.tally.amount.scaled(factor).rounded(),
                     coverage=record.tally.coverage,
+                    partial_share=record.tally.partial_share,
                     closed=record.closed,
+                    pending=day < today and not ledger.settled(record),
                 ),
             )
     return tuple(rows)

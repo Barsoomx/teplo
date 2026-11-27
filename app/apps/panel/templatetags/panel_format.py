@@ -221,10 +221,19 @@ FROM_TELEGRAM = gettext_lazy('From Telegram')
 WHOLE = Decimal(1)
 PEAK_HOLD_STARTED = gettext_lazy('Floors wait for the T1 peak to end at %(time)s')
 PEAK_HOLD_WOULD_START = gettext_lazy('Floors would wait for the T1 peak to end at %(time)s')
+PEAK_HOLD_OPEN = gettext_lazy('Floors wait for the T1 peak to end')
+PEAK_HOLD_WOULD_OPEN = gettext_lazy('Floors would wait for the T1 peak to end')
 PEAK_HOLD_ENDED = gettext_lazy('The T1 peak is over, the floors heat again')
 PEAK_HOLD_WOULD_END = gettext_lazy('The T1 peak is over')
 PEAK_HOLD_WATCHED = gettext_lazy('Watching: the floors heat as usual')
 METER_READING_RECORDED = gettext_lazy('Meter readings of %(moment)s: T1 %(t1)s kWh, T2 %(t2)s kWh')
+METER_READING_CORRECTED = gettext_lazy('Meter readings of %(moment)s corrected: T1 %(t1)s kWh, T2 %(t2)s kWh')
+METER_READING_DELETED = gettext_lazy('Meter readings of %(moment)s deleted: T1 %(t1)s kWh, T2 %(t2)s kWh')
+METER_READING_TEXTS = {
+    'meter_reading_recorded': METER_READING_RECORDED,
+    'meter_reading_corrected': METER_READING_CORRECTED,
+    'meter_reading_deleted': METER_READING_DELETED,
+}
 FIREPLACE_MARKED = gettext_lazy('%(name)s: lit until %(time)s')
 FIREPLACE_MARK_CLEARED = gettext_lazy('%(name)s: out')
 EXTERNAL_HEAT_STARTED = gettext_lazy('%(name)s: looks like the fireplace is lit (+%(rate)s°/h)')
@@ -646,7 +655,11 @@ def peak_hold_text(entry: TimelineEntry) -> str:
     if entry.kind == 'peak_floor_hold_ended':
         return str(PEAK_HOLD_ENDED if live else PEAK_HOLD_WOULD_END)
 
-    time = _journaled_time(entry.payload.get('until'))
+    until = entry.payload.get('until')
+    if until is None:
+        return str(PEAK_HOLD_OPEN if live else PEAK_HOLD_WOULD_OPEN)
+
+    time = _journaled_time(until)
     if time is None:
         return _unknown_event(entry)
 
@@ -666,7 +679,7 @@ def meter_reading_text(entry: TimelineEntry) -> str:
     if moment is None or t1 is None or t2 is None:
         return _unknown_event(entry)
 
-    return str(METER_READING_RECORDED) % {
+    return str(METER_READING_TEXTS.get(entry.kind, METER_READING_RECORDED)) % {
         'moment': date_format(timezone.localtime(moment), 'j E H:i'),
         't1': kwh_text(t1),
         't2': kwh_text(t2),

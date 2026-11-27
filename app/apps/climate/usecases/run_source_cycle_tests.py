@@ -298,7 +298,7 @@ def f_use_case(
             gates=ClimateGatesStoreStub(gates=ClimateGates(manual_hold_live=False)),
             book=book,
             occupancy=occupancy,
-            peaks=PeakStoreStub(until=None),
+            peaks=PeakStoreStub(span=None),
         ),
         climate_settings=ClimateSensorsStoreStub(sensors=ClimateSensors(outdoor_slug='outdoor')),
         units=units,

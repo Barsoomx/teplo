@@ -172,7 +172,7 @@
           <p class="event-text">{{ entry|peak_hold_text }}</p>
           {% with note=entry|peak_hold_note %}{% if note %}<p class="event-note">{{ note }}</p>{% endif %}{% endwith %}
         </div>
-        {% elif entry.kind == 'meter_reading_recorded' %}
+        {% elif entry.kind == 'meter_reading_recorded' or entry.kind == 'meter_reading_corrected' or entry.kind == 'meter_reading_deleted' %}
         <span class="event-mark">{% icon 'zap' %}</span>
         <div class="event-body">
           <p class="event-text">{{ entry|meter_reading_text }}</p>

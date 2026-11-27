@@ -1,10 +1,11 @@
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime, time, timedelta
 from decimal import Decimal
+from zoneinfo import ZoneInfo
 
 import pytest
 
 from apps.core.domain.settings import SettingProblem
-from apps.tariffs.domain.energy import EnergyAmount
+from apps.tariffs.domain.energy import HOURS, NO_ENERGY, EnergyAmount, EnergyTally
 from apps.tariffs.domain.meter import (
     Calibration,
     EnergyForecast,
@@ -13,12 +14,15 @@ from apps.tariffs.domain.meter import (
     MeterReadingRecord,
     MeterValues,
     calibrate,
+    flat_profile,
     forecast,
-    forecast_basis,
     meter_now,
+    project_energy,
     reading_problems,
 )
+from apps.tariffs.domain.tariff import PeakInterval, TariffBook, TariffSchedule
 
+MOSCOW = ZoneInfo('Europe/Moscow')
 TAKEN_AT = datetime(2026, 11, 18, 16, 59, tzinfo=UTC)
 PREVIOUS = MeterReadingRecord(
     id=1,
@@ -36,35 +40,63 @@ LAST = MeterReadingRecord(
 )
 NOW = TAKEN_AT + timedelta(days=3)
 SINCE = EnergyAmount(t1_kwh=Decimal('30'), t2_kwh=Decimal('60'), cost=Decimal('579.9'))
+DAY_NIGHT = TariffSchedule(
+    name='День 7–23',
+    valid_from=datetime(2022, 11, 14, tzinfo=MOSCOW),
+    t1_price=Decimal('10.00'),
+    t2_price=Decimal('5.00'),
+    peaks=(PeakInterval(start=time(7), end=time(23)),),
+)
+MORNING_PEAK = TariffSchedule(
+    name='Т1 6–10',
+    valid_from=datetime(2026, 11, 27, 19, 22, tzinfo=MOSCOW),
+    t1_price=Decimal('10.00'),
+    t2_price=Decimal('5.00'),
+    peaks=(PeakInterval(start=time(6), end=time(10)),),
+)
+BOOK = TariffBook(schedules=(DAY_NIGHT, MORNING_PEAK), zone=MOSCOW)
+ONE_KWH_AN_HOUR = (Decimal(1),) * HOURS
 
 
 def _draft(taken_at: datetime, t1: str, t2: str, note: str = '') -> MeterReadingDraft:
     return MeterReadingDraft(taken_at=taken_at, t1_kwh=Decimal(t1), t2_kwh=Decimal(t2), note=note)
 
 
-def test_calibration_compares_the_meter_with_teplo_between_the_last_two_readings() -> None:
-    seen = EnergyAmount(t1_kwh=Decimal('40'), t2_kwh=Decimal('60'), cost=Decimal('680'))
+def _tally(t1: str, t2: str, covered: int, span: int) -> EnergyTally:
+    return EnergyTally(
+        amount=EnergyAmount(t1_kwh=Decimal(t1), t2_kwh=Decimal(t2), cost=Decimal(0)),
+        covered_minutes=covered,
+        span_minutes=span,
+    )
 
-    calibration = calibrate(PREVIOUS, LAST, seen)
 
-    assert (calibration, None if calibration is None else calibration.seen_share) == (
+@pytest.mark.parametrize(
+    ('covered', 'rough'),
+    [(1440, False), (1000, True)],
+    ids=['teplo_saw_every_minute', 'teplo_missed_minutes'],
+)
+def test_calibration_compares_the_meter_with_teplo_between_the_last_two_readings(covered: int, rough: bool) -> None:
+    calibration = calibrate(PREVIOUS, LAST, _tally('40', '60', covered, 1440))
+
+    assert (calibration, None if calibration is None else (calibration.seen_share, calibration.rough)) == (
         Calibration(
             factor=Decimal('1.22'),
             metered_kwh=Decimal('122.000'),
             seen_kwh=Decimal('100'),
             since=PREVIOUS.taken_at,
             until=LAST.taken_at,
+            coverage=Decimal(covered) / 1440 if covered == 1440 else Decimal('0.6944'),
         ),
-        Decimal('0.82'),
+        (Decimal('0.82'), rough),
     )
 
 
 @pytest.mark.parametrize(
     ('previous', 'seen'),
-    [(LAST, SINCE), (PREVIOUS, EnergyAmount(t1_kwh=Decimal(0), t2_kwh=Decimal(0), cost=Decimal(0)))],
+    [(LAST, _tally('30', '60', 1440, 1440)), (PREVIOUS, _tally('0', '0', 0, 1440))],
     ids=['meter_did_not_move', 'teplo_saw_nothing'],
 )
-def test_no_calibration_without_energy_on_both_sides(previous: MeterReadingRecord, seen: EnergyAmount) -> None:
+def test_no_calibration_without_energy_on_both_sides(previous: MeterReadingRecord, seen: EnergyTally) -> None:
     assert calibrate(previous, LAST, seen) is None
 
 
@@ -73,41 +105,67 @@ def test_meter_now_adds_the_energy_since_its_last_reading() -> None:
 
 
 @pytest.mark.parametrize(
-    ('elapsed', 'basis'),
+    ('start', 'end', 'projected'),
     [
-        (timedelta(hours=12), ForecastBasis.LAST_7_DAYS),
-        (timedelta(days=3), ForecastBasis.SINCE_READING),
-        (timedelta(days=9), ForecastBasis.LAST_7_DAYS),
+        (
+            datetime(2026, 11, 26, 0, 0, tzinfo=MOSCOW),
+            datetime(2026, 11, 27, 0, 0, tzinfo=MOSCOW),
+            EnergyAmount(t1_kwh=Decimal(16), t2_kwh=Decimal(8), cost=Decimal(200)),
+        ),
+        (
+            datetime(2026, 11, 28, 0, 0, tzinfo=MOSCOW),
+            datetime(2026, 11, 29, 0, 0, tzinfo=MOSCOW),
+            EnergyAmount(t1_kwh=Decimal(4), t2_kwh=Decimal(20), cost=Decimal(140)),
+        ),
+        (
+            datetime(2026, 11, 28, 9, 30, tzinfo=MOSCOW),
+            datetime(2026, 11, 28, 10, 15, tzinfo=MOSCOW),
+            EnergyAmount(t1_kwh=Decimal('0.5'), t2_kwh=Decimal('0.25'), cost=Decimal('6.25')),
+        ),
     ],
-    ids=['less_than_a_day', 'within_a_week', 'longer_than_a_week'],
+    ids=['day_by_day_and_night', 'day_after_the_change', 'part_of_an_hour'],
 )
-def test_forecast_takes_the_average_since_the_readings_only_within_a_week(
-    elapsed: timedelta,
-    basis: ForecastBasis,
+def test_projection_spreads_the_hourly_demand_over_the_registers_and_prices_in_force(
+    start: datetime,
+    end: datetime,
+    projected: EnergyAmount,
 ) -> None:
-    assert forecast_basis(elapsed) is basis
+    assert project_energy(BOOK, ONE_KWH_AN_HOUR, start, end) == projected
+
+
+def test_forecast_adds_the_rest_of_the_billing_month_under_the_tariff_then_in_force() -> None:
+    last = MeterReadingRecord(
+        id=3,
+        taken_at=datetime(2026, 11, 27, 20, 0, tzinfo=MOSCOW),
+        t1_kwh=Decimal('58480.135'),
+        t2_kwh=Decimal('25316.042'),
+        note='',
+    )
+    now = datetime(2026, 12, 26, 20, 0, tzinfo=MOSCOW)
+
+    estimate = forecast(last, now, so_far=SINCE, profile=ONE_KWH_AN_HOUR, basis=ForecastBasis.LAST_7_DAYS, book=BOOK)
+
+    assert estimate == EnergyForecast(
+        amount=SINCE.plus(EnergyAmount(t1_kwh=Decimal(4), t2_kwh=Decimal(20), cost=Decimal(140))),
+        period_end=datetime(2026, 12, 27, 20, 0, tzinfo=MOSCOW),
+        basis=ForecastBasis.LAST_7_DAYS,
+    )
 
 
 @pytest.mark.parametrize(
-    ('now', 'factor'),
-    [(NOW, Decimal(10)), (TAKEN_AT + timedelta(days=31), Decimal(1))],
-    ids=['rest_of_the_month_at_the_average', 'month_over'],
+    ('span', 'profile'),
+    [(timedelta(days=2), (Decimal('1.875'),) * HOURS), (timedelta(hours=12), None)],
+    ids=['two_days', 'less_than_a_day'],
 )
-def test_forecast_adds_the_rest_of_the_month_at_the_average_rate(now: datetime, factor: Decimal) -> None:
-    estimate = forecast(
-        LAST,
-        now,
-        since=SINCE,
-        rate_amount=SINCE,
-        rate_span=timedelta(days=3),
-        basis=ForecastBasis.SINCE_READING,
-    )
+def test_flat_profile_spreads_the_energy_since_the_readings_evenly_once_a_day_has_passed(
+    span: timedelta,
+    profile: tuple[Decimal, ...] | None,
+) -> None:
+    assert flat_profile(SINCE, span) == profile
 
-    assert estimate == EnergyForecast(
-        amount=EnergyAmount(t1_kwh=30 * factor, t2_kwh=60 * factor, cost=Decimal('579.9') * factor),
-        period_end=TAKEN_AT + timedelta(days=30),
-        basis=ForecastBasis.SINCE_READING,
-    )
+
+def test_projection_of_an_empty_span_is_nothing() -> None:
+    assert project_energy(BOOK, ONE_KWH_AN_HOUR, NOW, NOW) == NO_ENERGY
 
 
 @pytest.mark.parametrize(
@@ -125,7 +183,7 @@ def test_forecast_adds_the_rest_of_the_month_at_the_average_rate(now: datetime, 
         ),
         (_draft(TAKEN_AT, '58300.000', '25100.000'), (SettingProblem(field='taken_at', code='reading_taken'),)),
         (
-            _draft(NOW + timedelta(hours=1), '58300.000', '25100.000'),
+            _draft(NOW + timedelta(minutes=1), '58300.000', '25100.000'),
             (SettingProblem(field='taken_at', code='in_future'),),
         ),
         (_draft(NOW, '-1', '25100.000'), (SettingProblem(field='t1_kwh', code='out_of_range'),)),
@@ -137,13 +195,13 @@ def test_forecast_adds_the_rest_of_the_month_at_the_average_rate(now: datetime, 
         'below_the_reading_before',
         'above_the_reading_after',
         'same_moment',
-        'in_the_future',
+        'after_the_current_minute',
         'negative',
         'long_note',
     ],
 )
-def test_readings_only_count_up_and_are_taken_by_now(
+def test_readings_only_count_up_and_are_taken_by_the_current_minute(
     draft: MeterReadingDraft,
     problems: tuple[SettingProblem, ...],
 ) -> None:
-    assert reading_problems(draft, [PREVIOUS, LAST], NOW) == problems
+    assert reading_problems(draft, [PREVIOUS, LAST], NOW + timedelta(seconds=40)) == problems

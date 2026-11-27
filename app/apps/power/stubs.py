@@ -8,6 +8,7 @@ from apps.climate.domain.ports import SourceWrites, WriteGate
 from apps.core.domain.errors import DomainError
 from apps.devices.domain.kinds import DeviceKind
 from apps.power.domain.control import LoadControl
+from apps.power.domain.ev_detection import OpenEvCharge
 from apps.power.domain.load_config import LoadConfig, LoadConfigRecord, LoadSettingsConfig, LoadSettingsRecord
 from apps.power.domain.loads import LearnedPhase, LiveShed, LoadRecord
 
@@ -112,6 +113,14 @@ class LoadSettingsStoreStub:
 
     def control(self) -> LoadControl:
         return self._control
+
+
+class EvChargeJournalStub:
+    def __init__(self, charges: tuple[OpenEvCharge, ...]) -> None:
+        self._charges = charges
+
+    def open_charges(self) -> tuple[OpenEvCharge, ...]:
+        return self._charges
 
 
 class DeviceDirectoryStub:

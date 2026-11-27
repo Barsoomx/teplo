@@ -4,7 +4,7 @@ from zoneinfo import ZoneInfo
 
 import pytest
 
-from apps.tariffs.domain.tariff import PeakInterval, Register, TariffBook, TariffSchedule, TariffSegment
+from apps.tariffs.domain.tariff import PeakInterval, PeakSpan, Register, TariffBook, TariffSchedule, TariffSegment
 
 MOSCOW = ZoneInfo('Europe/Moscow')
 T1_PRICE = Decimal('10.11')
@@ -105,3 +105,34 @@ def test_segments_before_any_schedule_count_as_t2_without_a_price() -> None:
 )
 def test_peak_lasts_until_the_register_leaves_t1(book: TariffBook, moment: datetime, until: datetime | None) -> None:
     assert book.peak_until(moment) == until
+
+
+WHOLE_DAY = TariffSchedule(
+    name='Т1 весь день',
+    valid_from=datetime(2026, 11, 1, tzinfo=MOSCOW),
+    t1_price=T1_PRICE,
+    t2_price=T2_PRICE,
+    peaks=(PeakInterval(start=time(0), end=time(0)),),
+)
+
+
+@pytest.mark.parametrize(
+    ('book', 'moment', 'span'),
+    [
+        (BOOK, _at(28, 7), PeakSpan(until=_at(28, 10))),
+        (BOOK, _at(28, 11), None),
+        (TariffBook(schedules=(WHOLE_DAY,), zone=MOSCOW), _at(28, 7), PeakSpan(until=None)),
+        (TariffBook(schedules=(WHOLE_DAY,), zone=MOSCOW), _at(28, 7, 1), PeakSpan(until=None)),
+    ],
+    ids=['peak_with_an_end', 'outside_t1', 'whole_day_t1_has_no_end', 'and_stays_the_same_a_minute_later'],
+)
+def test_peak_span_ends_where_t1_ends_and_reads_the_same_while_t1_never_ends(
+    book: TariffBook,
+    moment: datetime,
+    span: PeakSpan | None,
+) -> None:
+    assert book.peak_at(moment) == span
+
+
+def test_schedules_between_two_moments_are_the_one_in_force_and_those_that_start_within() -> None:
+    assert BOOK.schedules_between(_at(26, 0), _at(28, 0)) == (DAY_NIGHT, MORNING_PEAK)

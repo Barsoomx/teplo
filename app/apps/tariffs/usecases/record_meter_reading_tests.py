@@ -118,3 +118,69 @@ def test_reading_below_the_last_one_is_refused_and_nothing_is_written(
         [],
         ['rolled_back'],
     )
+
+
+def test_corrected_reading_is_checked_against_the_others_and_journaled_with_what_it_was(
+    f_use_case: RecordMeterReadingUseCase,
+    f_readings: MeterReadingStoreStub,
+    f_journal: JournalWriterStub,
+) -> None:
+    f_use_case.execute(
+        RecordMeterReadingInputDTO(
+            taken_at=LAST.taken_at,
+            t1_kwh=Decimal('58170.000'),
+            t2_kwh=Decimal('25169.259'),
+            note='исправлено',
+            now=NOW,
+            reading_id=1,
+        ),
+    )
+
+    corrected = MeterReadingRecord(
+        id=1,
+        taken_at=LAST.taken_at,
+        t1_kwh=Decimal('58170.000'),
+        t2_kwh=Decimal('25169.259'),
+        note='исправлено',
+    )
+    assert (f_readings.readings(), f_journal.lines) == (
+        [corrected],
+        [
+            (
+                'meter_reading_corrected',
+                'meter_reading',
+                {
+                    'taken_at': LAST.taken_at,
+                    't1_kwh': Decimal('58170.000'),
+                    't2_kwh': Decimal('25169.259'),
+                    'note': 'исправлено',
+                    'previous': {
+                        'taken_at': LAST.taken_at,
+                        't1_kwh': Decimal('58176.154'),
+                        't2_kwh': Decimal('25169.259'),
+                        'note': '',
+                    },
+                },
+                NOW,
+            ),
+        ],
+    )
+
+
+def test_correction_of_a_reading_deleted_meanwhile_is_refused(
+    f_use_case: RecordMeterReadingUseCase,
+    f_journal: JournalWriterStub,
+) -> None:
+    with pytest.raises(SettingsRejectedError) as refused:
+        f_use_case.execute(
+            RecordMeterReadingInputDTO(
+                taken_at=TAKEN_AT,
+                t1_kwh=Decimal('58300.000'),
+                t2_kwh=Decimal('25301.500'),
+                note='',
+                now=NOW,
+                reading_id=7,
+            ),
+        )
+
+    assert (refused.value.problems, f_journal.lines) == ((SettingProblem(field='', code='reading_gone'),), [])

@@ -2,7 +2,7 @@ from datetime import datetime
 
 from django.utils import timezone
 
-from apps.tariffs.domain.tariff import PeakInterval, TariffBook, TariffSchedule
+from apps.tariffs.domain.tariff import PeakInterval, PeakSpan, TariffBook, TariffSchedule
 from apps.tariffs.models import TariffSchedule as TariffScheduleModel
 
 
@@ -24,5 +24,5 @@ class TariffScheduleRepository:
         )
 
     @staticmethod
-    def peak_until(now: datetime) -> datetime | None:
-        return TariffScheduleRepository.book().peak_until(now)
+    def peak_at(now: datetime) -> PeakSpan | None:
+        return TariffScheduleRepository.book().peak_at(now)

@@ -33,6 +33,7 @@ KITCHEN = {
     'air_target': '22.0',
     'room': None,
     'manual_until': None,
+    'peak': False,
     'peak_until': None,
     'peak_live': False,
 }
@@ -55,7 +56,7 @@ def m_held_overview_use_case(panel_overview: GetPanelOverviewOutputDTO) -> Itera
 
 @pytest.fixture
 def m_peak_overview_use_case(panel_overview: GetPanelOverviewOutputDTO) -> Iterator[MagicMock]:
-    kitchen = replace(panel_overview.zones[0], peak_until=PEAK_ENDS, peak_live=True)
+    kitchen = replace(panel_overview.zones[0], peak=True, peak_until=PEAK_ENDS, peak_live=True)
     with mock.patch('apps.panel.views.api.v1.zones.GetPanelOverviewUseCase') as use_case:
         use_case.init.return_value.execute.return_value = replace(panel_overview, zones=(kitchen,))
         yield use_case
@@ -85,7 +86,7 @@ def test_zones_api_gives_the_end_of_the_t1_peak_a_floor_waits_out(
 
     assert (response.status_code, response.json(), m_peak_overview_use_case.init.call_count) == (
         200,
-        [{**KITCHEN, 'peak_until': '2026-11-05T10:00:00+03:00', 'peak_live': True}],
+        [{**KITCHEN, 'peak': True, 'peak_until': '2026-11-05T10:00:00+03:00', 'peak_live': True}],
         1,
     )
 

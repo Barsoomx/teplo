@@ -5,7 +5,7 @@ from zoneinfo import ZoneInfo
 import pytest
 
 from apps.tariffs.domain.basis import EnergyBasis
-from apps.tariffs.domain.energy import EnergyAmount, EnergyTally, MinuteSample, PhasePlan
+from apps.tariffs.domain.energy import NO_HOURS, EnergyAmount, EnergyTally, MinuteSample, PhasePlan
 from apps.tariffs.domain.ports import EnergyDayRecord
 from apps.tariffs.domain.tariff import PeakInterval, TariffBook, TariffSchedule
 from apps.tariffs.services.energy_ledger import EnergyLedgers
@@ -13,7 +13,15 @@ from apps.tariffs.stubs import EnergyDayStoreStub, EnergySampleSourceStub, Phase
 from apps.tariffs.usecases.roll_up_energy import RollUpEnergyInputDTO, RollUpEnergyOutputDTO, RollUpEnergyUseCase
 
 MOSCOW = ZoneInfo('Europe/Moscow')
-PLAN = PhasePlan(clamped=('l1',), estimated=None, base_amps=Decimal(0), plugs=(), units=(), voltage=Decimal(240))
+PLAN = PhasePlan(
+    clamped=('l1',),
+    estimated=None,
+    base_amps=Decimal(0),
+    plugs=(),
+    units=(),
+    floors=(),
+    voltage=Decimal(240),
+)
 BOOK = TariffBook(
     schedules=(
         TariffSchedule(
@@ -26,46 +34,49 @@ BOOK = TariffBook(
     ),
     zone=MOSCOW,
 )
-KEY = EnergyBasis.of(BOOK, PLAN).key
+BASIS = EnergyBasis(book=BOOK, plan=PLAN)
 FIRST_SAMPLE = datetime(2026, 11, 2, 12, 0, tzinfo=MOSCOW)
 NOW = datetime(2026, 11, 9, 7, 0, tzinfo=MOSCOW)
 JUST_AFTER_MIDNIGHT = datetime(2026, 11, 3, 0, 5, tzinfo=MOSCOW)
 POINT_ONE = MinuteSample(phases={'l1': Decimal(25)})
 DAY_SAMPLES = {FIRST_SAMPLE + timedelta(days=offset): POINT_ONE for offset in range(7)}
+NOON = (*NO_HOURS[:12], Decimal('0.1'), *NO_HOURS[13:])
 
 
-def _tally(t1: str, t2: str, cost: str, covered: int, span: int) -> EnergyTally:
+def _tally(t2: str, cost: str, covered: int, span: int, hourly: tuple[Decimal, ...] = NO_HOURS) -> EnergyTally:
     return EnergyTally(
-        amount=EnergyAmount(t1_kwh=Decimal(t1), t2_kwh=Decimal(t2), cost=Decimal(cost)),
+        amount=EnergyAmount(t1_kwh=Decimal(0), t2_kwh=Decimal(t2), cost=Decimal(cost)),
         covered_minutes=covered,
         span_minutes=span,
+        hourly=hourly,
+    )
+
+
+def _closed(day: date) -> EnergyDayRecord:
+    return EnergyDayRecord(
+        day=day,
+        tally=_tally('0.1', '0.5', 1, 1440, NOON),
+        basis=BASIS.day_key(day),
+        closed=True,
+        computed_at=NOW,
     )
 
 
 def _use_case(samples: EnergySampleSourceStub, days: EnergyDayStoreStub) -> RollUpEnergyUseCase:
-    plans = PhasePlanSourceStub(plan=PLAN)
     return RollUpEnergyUseCase(
-        ledgers=EnergyLedgers(tariffs=TariffStoreStub(book=BOOK), plans=plans, samples=samples, days=days),
-        plans=plans,
-        samples=samples,
+        ledgers=EnergyLedgers(
+            tariffs=TariffStoreStub(book=BOOK),
+            plans=PhasePlanSourceStub(plan=PLAN),
+            samples=samples,
+            days=days,
+        ),
         days=days,
     )
 
 
 @pytest.fixture
 def f_days() -> EnergyDayStoreStub:
-    closed = _tally('0', '0.1', '0.5', 1, 1440)
-    return EnergyDayStoreStub(
-        records={
-            date(2026, 11, 3): EnergyDayRecord(
-                day=date(2026, 11, 3),
-                tally=closed,
-                basis=KEY,
-                closed=True,
-                computed_at=NOW,
-            ),
-        },
-    )
+    return EnergyDayStoreStub(records={date(2026, 11, 3): _closed(date(2026, 11, 3))})
 
 
 @pytest.fixture
@@ -84,21 +95,15 @@ def test_roll_up_closes_a_few_past_days_a_run_and_stores_today_so_far(
 ) -> None:
     output = f_use_case.execute(RollUpEnergyInputDTO(now=NOW))
 
-    day = _tally('0', '0.1', '0.5', 1, 1440)
+    closed = (date(2026, 11, 2), date(2026, 11, 4), date(2026, 11, 5), date(2026, 11, 6))
     assert (output, f_days.saved) == (
-        RollUpEnergyOutputDTO(
-            closed=(date(2026, 11, 2), date(2026, 11, 4), date(2026, 11, 5), date(2026, 11, 6)),
-            today=date(2026, 11, 9),
-        ),
+        RollUpEnergyOutputDTO(closed=closed, today=date(2026, 11, 9)),
         [
-            EnergyDayRecord(day=date(2026, 11, 2), tally=day, basis=KEY, closed=True, computed_at=NOW),
-            EnergyDayRecord(day=date(2026, 11, 4), tally=day, basis=KEY, closed=True, computed_at=NOW),
-            EnergyDayRecord(day=date(2026, 11, 5), tally=day, basis=KEY, closed=True, computed_at=NOW),
-            EnergyDayRecord(day=date(2026, 11, 6), tally=day, basis=KEY, closed=True, computed_at=NOW),
+            *(_closed(day) for day in closed),
             EnergyDayRecord(
                 day=date(2026, 11, 9),
-                tally=_tally('0', '0', '0', 0, 7 * 60),
-                basis=KEY,
+                tally=_tally('0', '0', 0, 7 * 60),
+                basis=BASIS.day_key(date(2026, 11, 9)),
                 closed=False,
                 computed_at=NOW,
             ),

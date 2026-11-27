@@ -26,7 +26,7 @@ class ZoneCommandFailed(DomainEvent):
 
 @dataclass(frozen=True, kw_only=True)
 class PeakFloorHoldStarted(DomainEvent):
-    until: datetime
+    until: datetime | None
     live: bool
     zones: tuple[str, ...]
 

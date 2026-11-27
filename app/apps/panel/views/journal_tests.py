@@ -946,6 +946,17 @@ TARIFF_ENTRIES: tuple[tuple[str, str, dict[str, object]], ...] = (
         'meter_reading',
         {'taken_at': '2026-11-18T16:59:00Z', 't1_kwh': '58176.154', 't2_kwh': '25169.259', 'note': 'Нартис-300'},
     ),
+    ('peak_floor_hold_started', '', {'until': None, 'live': True, 'zones': ['kitchen']}),
+    (
+        'meter_reading_corrected',
+        'meter_reading',
+        {'taken_at': '2026-11-18T16:59:00Z', 't1_kwh': '58170.000', 't2_kwh': '25169.259', 'note': ''},
+    ),
+    (
+        'meter_reading_deleted',
+        'meter_reading',
+        {'taken_at': '2026-11-27T16:22:00Z', 't1_kwh': '58480.135', 't2_kwh': '25316.042', 'note': ''},
+    ),
 )
 
 
@@ -990,9 +1001,12 @@ def test_journal_words_the_peak_floors_wait_out_and_the_meter_readings(
                 'Пик Т1 кончился<',
                 'Показания счётчика на 18 ноября 19:59: Т1 58\xa0176,154 кВт·ч, Т2 25\xa0169,259 кВт·ч',
                 'Нартис-300',
+                'Полы ждут конца пика Т1<',
+                'Показания счётчика на 18 ноября 19:59 исправлены: Т1 58\xa0170,000 кВт·ч, Т2 25\xa0169,259 кВт·ч',
+                'Показания счётчика на 27 ноября 19:22 удалены: Т1 58\xa0480,135 кВт·ч, Т2 25\xa0316,042 кВт·ч',
             )
         ],
         content.count('Наблюдение: полы греют как обычно'),
         'неизвестное событие' in content.lower(),
         m_tariff_timeline_use_case.init.call_count,
-    ) == ([True] * 6, 2, False, 1)
+    ) == ([True] * 9, 2, False, 1)

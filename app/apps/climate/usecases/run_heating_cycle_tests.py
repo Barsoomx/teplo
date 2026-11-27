@@ -97,7 +97,7 @@ from apps.power.services.guard_book import GuardBook
 from apps.power.services.guard_load_gate import GuardLoadGate
 from apps.power.services.load_switcher import LoadSwitcher
 from apps.power.services.zone_switch import ThermostatZoneSwitch
-from apps.power.stubs import LoadStoreStub, SourceSwitchStub, ZoneWriteStampsStub
+from apps.power.stubs import EvChargeJournalStub, LoadStoreStub, SourceSwitchStub, ZoneWriteStampsStub
 from apps.power.usecases.recover_write_holds import RecoverWriteHoldsInputDTO, RecoverWriteHoldsUseCase
 from apps.power.usecases.shed_phase_loads import (
     ShedPhaseLoadsInputDTO,
@@ -123,6 +123,7 @@ GUESTS_LEAVE = datetime(2026, 10, 29, 14, 0, tzinfo=MOSCOW)
 STEPPED_FORWARD = MORNING + timedelta(hours=2)
 PEAK_ENDS = datetime(2026, 10, 29, 10, 0, tzinfo=MOSCOW)
 AFTER_THE_PEAK = PEAK_ENDS + timedelta(minutes=30)
+CYCLE_START = datetime(2026, 10, 1, tzinfo=MOSCOW)
 FRESH = timedelta(0)
 MINUTE = timedelta(minutes=1)
 UNAVAILABLE_AFTER = timedelta(minutes=10)
@@ -424,6 +425,7 @@ def _use_case(
     gate: LoadGate | None = None,
     writes: WriteGate | None = None,
     transaction: Transaction | None = None,
+    clock: Callable[[], datetime] | None = None,
 ) -> RunHeatingCycleUseCase:
     return RunHeatingCycleUseCase(
         zones=ZoneRepository() if zones is None else zones,
@@ -446,6 +448,7 @@ def _use_case(
         writes=_write_gate(MonotonicClockStub(now=0.0)) if writes is None else writes,
         transaction=TransactionStub(meanwhile=None) if transaction is None else transaction,
         dry_run=dry_run,
+        clock=_cycle_start if clock is None else clock,
         dispatcher=dispatcher,
     )
 
@@ -480,6 +483,7 @@ def _cycle(
     *,
     dry_run: bool = False,
     reading_age: timedelta = FRESH,
+    clock: Callable[[], datetime] | None = None,
 ) -> RunHeatingCycleUseCase:
     monotonic = MonotonicClockStub(now=0.0)
     store = ThermostatStateStore(unavailable_after=UNAVAILABLE_AFTER, clock=monotonic)
@@ -492,7 +496,16 @@ def _cycle(
         ControlBook(),
         dispatcher,
         dry_run=dry_run,
+        clock=clock,
     )
+
+
+def _cycle_start() -> datetime:
+    return CYCLE_START
+
+
+def _after_the_peak() -> datetime:
+    return AFTER_THE_PEAK
 
 
 def _sensor(slug: str) -> Device:
@@ -3598,6 +3611,7 @@ def f_kitchen_shed_while_the_third_clamp_is_silent(
             plugs=PlugStateStore(unavailable_after=UNAVAILABLE_AFTER, clock=clock),
             climate_units=ClimateUnitStateStore(unavailable_after=UNAVAILABLE_AFTER, clock=clock),
             book=f_guard_book,
+            ev_journal=EvChargeJournalStub(charges=()),
             clock=clock,
             dispatcher=EventDispatcher(),
         ),
@@ -4080,6 +4094,7 @@ def living_room_shed_forty_minutes_ago(
         plugs=PlugStateStore(unavailable_after=UNAVAILABLE_AFTER, clock=clock),
         climate_units=ClimateUnitStateStore(unavailable_after=UNAVAILABLE_AFTER, clock=clock),
         book=f_guard_book,
+        ev_journal=EvChargeJournalStub(charges=()),
         clock=clock,
         dispatcher=EventDispatcher(),
     )
@@ -5264,4 +5279,29 @@ def test_cycle_holds_no_floor_through_the_peak_on_an_untrusted_clock(
     assert (f_thermostat.commands, f_events) == (
         [('setpoint', Decimal('28.0'))],
         [_issued('kitchen', '28.0', MORNING)],
+    )
+
+
+@pytest.fixture
+def f_late_peak_cycle(
+    f_zone: Zone,
+    f_thermostat: FloorThermostatStub,
+    dispatcher: EventDispatcher,
+) -> RunHeatingCycleUseCase:
+    schedule = TariffScheduleFactory.create(valid_from=MORNING - timedelta(days=30))
+    TariffPeakFactory.create(schedule=schedule, start=time(6), end=time(10))
+    ClimateSettingsFactory.create(peak_floor_hold_live=True)
+    return _cycle(f_zone, _state('22.0'), f_thermostat, dispatcher, clock=_after_the_peak)
+
+
+def test_cycle_that_reaches_a_floor_after_the_peak_ended_writes_its_own_target_instead_of_the_hold(
+    f_late_peak_cycle: RunHeatingCycleUseCase,
+    f_thermostat: FloorThermostatStub,
+    f_events: list[DomainEvent],
+) -> None:
+    f_late_peak_cycle.execute(_at(PEAK_ENDS - MINUTE))
+
+    assert (f_thermostat.commands, f_events[1:]) == (
+        [('setpoint', Decimal('28.0'))],
+        [_issued('kitchen', '28.0', PEAK_ENDS - MINUTE)],
     )

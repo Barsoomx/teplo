@@ -110,6 +110,7 @@ class ZoneOverview:
     room: str | None = None
     pending: PendingWrite | None = None
     manual_until: datetime | None = None
+    peak: bool = False
     peak_until: datetime | None = None
     peak_live: bool = False
 
@@ -518,8 +519,9 @@ class GetPanelOverviewUseCase(BaseUseCase[GetPanelOverviewInputDTO, GetPanelOver
                 hands_off_until=manual_until,
             ),
             manual_until=manual_until,
+            peak=intent.peak is not None,
             peak_until=None if intent.peak is None else intent.peak.until,
-            peak_live=intent.peak_held,
+            peak_live=intent.peak_held and writes_live,
         )
 
     def _load_overviews(

@@ -552,7 +552,9 @@ def energy_summary() -> GetEnergySummaryOutputDTO:
             seen_kwh=Decimal('450.000'),
             since=previous.taken_at,
             until=last.taken_at,
+            coverage=Decimal('0.9712'),
         ),
+        calibration_pending=False,
         forecast=EnergyForecast(
             amount=EnergyAmount(t1_kwh=Decimal('160.000'), t2_kwh=Decimal('480.000'), cost=Decimal('3830.40')),
             period_end=datetime(2026, 12, 18, 19, 59, tzinfo=moscow),
@@ -562,16 +564,23 @@ def energy_summary() -> GetEnergySummaryOutputDTO:
             EnergyDayRow(
                 day=date(2026, 11, 27),
                 amount=EnergyAmount(t1_kwh=Decimal('2.100'), t2_kwh=Decimal('5.000'), cost=Decimal('44.27')),
+                shown=EnergyAmount(t1_kwh=Decimal('2.562'), t2_kwh=Decimal('6.100'), cost=Decimal('54.01')),
                 coverage=Decimal('0.9800'),
+                partial_share=Decimal('0.0100'),
                 closed=False,
+                pending=False,
             ),
             EnergyDayRow(
                 day=date(2026, 11, 26),
                 amount=EnergyAmount(t1_kwh=Decimal('5.500'), t2_kwh=Decimal('14.250'), cost=Decimal('121.30')),
+                shown=EnergyAmount(t1_kwh=Decimal('6.710'), t2_kwh=Decimal('17.385'), cost=Decimal('147.99')),
                 coverage=Decimal('1.0000'),
+                partial_share=Decimal('0.0000'),
                 closed=True,
+                pending=False,
             ),
         ),
+        pending_days=(),
     )
 
 

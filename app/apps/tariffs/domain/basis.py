@@ -1,32 +1,30 @@
 import hashlib
 from dataclasses import dataclass
+from datetime import date
 
 from apps.tariffs.domain.energy import PhasePlan
-from apps.tariffs.domain.tariff import TariffBook
+from apps.tariffs.domain.tariff import DAY, TariffBook, day_start
 
 BASIS_LENGTH = 16
-
-
-def energy_basis(plan: PhasePlan, book: TariffBook) -> str:
-    schedules = sorted(
-        (
-            schedule.valid_from.isoformat(),
-            str(schedule.t1_price),
-            str(schedule.t2_price),
-            ','.join(sorted(f'{peak.start.isoformat()}-{peak.end.isoformat()}' for peak in schedule.peaks)),
-        )
-        for schedule in book.schedules
-    )
-    canonical = '#'.join((plan.key, str(book.zone), *(';'.join(schedule) for schedule in schedules)))
-    return hashlib.sha256(canonical.encode()).hexdigest()[:BASIS_LENGTH]
 
 
 @dataclass(frozen=True, kw_only=True)
 class EnergyBasis:
     book: TariffBook
     plan: PhasePlan
-    key: str
 
-    @classmethod
-    def of(cls, book: TariffBook, plan: PhasePlan) -> 'EnergyBasis':
-        return cls(book=book, plan=plan, key=energy_basis(plan, book))
+    def day_key(self, day: date) -> str:
+        start, end = day_start(day, self.book.zone), day_start(day + DAY, self.book.zone)
+        schedules = (
+            ';'.join(
+                (
+                    schedule.valid_from.isoformat(),
+                    str(schedule.t1_price),
+                    str(schedule.t2_price),
+                    ','.join(sorted(f'{peak.start.isoformat()}-{peak.end.isoformat()}' for peak in schedule.peaks)),
+                ),
+            )
+            for schedule in self.book.schedules_between(start, end)
+        )
+        canonical = '#'.join((self.plan.key, str(self.book.zone), *schedules))
+        return hashlib.sha256(canonical.encode()).hexdigest()[:BASIS_LENGTH]

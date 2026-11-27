@@ -46,6 +46,7 @@ PANEL_NOW = datetime(2026, 11, 4, 16, 40, tzinfo=MOSCOW)
 GUESTS_LEAVE = datetime(2026, 11, 5, 14, 0, tzinfo=MOSCOW)
 OPEN_SPACE = 'Гостиная, кухня и прихожая'
 SYNCED = ClockStatus(trusted=True, code=ClockStatusCode.NTP_SYNCHRONIZED, reason='ntp synchronized')
+PEAK_ENDS = datetime(2026, 11, 4, 10, 0, tzinfo=MOSCOW)
 UNSYNCED = ClockStatus(trusted=False, code=ClockStatusCode.NTP_NOT_SYNCHRONIZED, reason='ntp not synchronized')
 
 
@@ -1146,11 +1147,8 @@ def m_peak_overview_use_case(
     request: pytest.FixtureRequest,
     panel_overview: GetPanelOverviewOutputDTO,
 ) -> Iterator[MagicMock]:
-    kitchen = replace(
-        panel_overview.zones[0],
-        peak_until=datetime(2026, 11, 4, 10, 0, tzinfo=MOSCOW),
-        peak_live=request.param,
-    )
+    until, live = request.param
+    kitchen = replace(panel_overview.zones[0], peak=True, peak_until=until, peak_live=live)
     with mock.patch('apps.panel.views.dashboard.GetPanelOverviewUseCase') as use_case:
         use_case.init.return_value.execute.return_value = replace(
             panel_overview,
@@ -1162,8 +1160,13 @@ def m_peak_overview_use_case(
 
 @pytest.mark.parametrize(
     ('m_peak_overview_use_case', 'chip'),
-    [(True, 'Пик Т1: пол ждёт до 10:00'), (False, 'Пик Т1 до 10:00: наблюдение')],
-    ids=['live', 'watching'],
+    [
+        ((PEAK_ENDS, True), 'Пик Т1: пол ждёт до 10:00'),
+        ((PEAK_ENDS, False), 'Пик Т1 до 10:00: наблюдение'),
+        ((None, True), 'Пик Т1: пол ждёт<'),
+        ((None, False), 'Пик Т1: наблюдение<'),
+    ],
+    ids=['live', 'watching', 'live_without_an_end', 'watching_without_an_end'],
     indirect=['m_peak_overview_use_case'],
 )
 def test_dashboard_marks_a_floor_that_waits_out_the_t1_peak_and_loads_the_energy_card(

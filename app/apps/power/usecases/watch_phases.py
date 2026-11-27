@@ -21,7 +21,7 @@ from apps.devices.services.state_store import (
     thermostat_state_store,
 )
 from apps.power.domain.estimate import PhaseEstimate, estimate_phase
-from apps.power.domain.ev_detection import EvWatch, detect_ev
+from apps.power.domain.ev_detection import EvWatch, OpenEvCharge, detect_ev, resume_charges
 from apps.power.domain.events import (
     EvChargingEvent,
     EvChargingStarted,
@@ -54,7 +54,8 @@ from apps.power.domain.meter_watch import watch_meter
 from apps.power.domain.moments import elapsed
 from apps.power.domain.phase_learning import LoadChange, detect_change, follow_learning, learned_changed
 from apps.power.domain.phase_watch import PhaseWatchStep, watch_phase
-from apps.power.domain.ports import DeviceDirectory, LoadSettingsStore, LoadStore
+from apps.power.domain.ports import DeviceDirectory, EvChargeJournal, LoadSettingsStore, LoadStore
+from apps.power.repositories.ev_charge import EvChargeRepository
 from apps.power.repositories.load import LoadRepository
 from apps.power.repositories.load_settings import LoadSettingsRepository
 from apps.power.services.guard_book import GuardBook, guard_book
@@ -87,6 +88,7 @@ class WatchPhasesUseCase(BaseUseCase[WatchPhasesInputDTO, WatchPhasesOutputDTO])
         plugs: PlugStateStore,
         climate_units: ClimateUnitStateStore,
         book: GuardBook,
+        ev_journal: EvChargeJournal,
         clock: Callable[[], float],
         dispatcher: EventDispatcher = event_dispatcher,
     ) -> None:
@@ -99,6 +101,7 @@ class WatchPhasesUseCase(BaseUseCase[WatchPhasesInputDTO, WatchPhasesOutputDTO])
         self._plugs = plugs
         self._climate_units = climate_units
         self._book = book
+        self._ev_journal = ev_journal
         self._clock = clock
 
     @classmethod
@@ -112,6 +115,7 @@ class WatchPhasesUseCase(BaseUseCase[WatchPhasesInputDTO, WatchPhasesOutputDTO])
             plugs=plug_state_store,
             climate_units=climate_unit_state_store,
             book=guard_book,
+            ev_journal=EvChargeRepository(),
             clock=time.monotonic,
         )
 
@@ -119,7 +123,11 @@ class WatchPhasesUseCase(BaseUseCase[WatchPhasesInputDTO, WatchPhasesOutputDTO])
         at = self._clock()
         previous = self._book.state()
         loads = self._loads_at(previous, at)
-        state = GuardState.started(loads, at) if previous is None else replace(previous, loads=loads)
+        state = (
+            GuardState.started(loads, at, ev_pending=self._ev_journal.open_charges())
+            if previous is None
+            else replace(previous, loads=loads)
+        )
         readings, changes = self._readings(state, at)
         measured, read_at = self._currents(loads.meter)
         estimate = self._estimate(state, readings, measured, at)
@@ -129,9 +137,17 @@ class WatchPhasesUseCase(BaseUseCase[WatchPhasesInputDTO, WatchPhasesOutputDTO])
         learning = follow_learning(state.learning, changes, phases.samples, at)
         learned = self._learned(loads, learning.learned, input_dto.now)
         statuses = load_statuses(learned, readings, state.shedding, live=True)
-        ev = self._follow_ev(state, phases, measured, learning.state.changes, statuses, at, input_dto.now)
+        ev, ev_pending = self._follow_ev(state, phases, measured, learning.state.changes, statuses, at, input_dto.now)
         self._book.remember(
-            replace(state, loads=learned, phases=phases, readings=readings, learning=learning.state, ev=ev),
+            replace(
+                state,
+                loads=learned,
+                phases=phases,
+                readings=readings,
+                learning=learning.state,
+                ev=ev,
+                ev_pending=ev_pending,
+            ),
         )
         return WatchPhasesOutputDTO(
             overloaded=tuple(phase for phase, step in steps.items() if step.overloaded),
@@ -353,16 +369,23 @@ class WatchPhasesUseCase(BaseUseCase[WatchPhasesInputDTO, WatchPhasesOutputDTO])
         loads: Sequence[LoadStatus],
         at: float,
         now: datetime,
-    ) -> tuple[EvWatch, ...]:
+    ) -> tuple[tuple[EvWatch, ...], tuple[OpenEvCharge, ...]]:
         if not _fresh(measured):
-            return state.ev
+            return state.ev, state.ev_pending
 
+        sheds = tuple(state.shedding.sheds.values())
+        resumed = resume_charges(state.ev_pending, measured, sheds=sheds, at=at)
+        for watch in resumed.watches:
+            logger.info('ev_charging_resumed', phase=watch.phase, amps=str(watch.step))
+        for watch in resumed.dropped:
+            logger.info('ev_charging_stopped', phase=watch.phase, amps=str(watch.step))
+            self._event_store.add_event(_ev_event(EvChargingStopped, watch, now))
         detection = detect_ev(
-            state.ev,
+            (*state.ev, *resumed.watches),
             phases.samples,
             changes,
             at,
-            sheds=tuple(state.shedding.sheds.values()),
+            sheds=sheds,
             loads=loads,
         )
         for watch in detection.started:
@@ -371,7 +394,7 @@ class WatchPhasesUseCase(BaseUseCase[WatchPhasesInputDTO, WatchPhasesOutputDTO])
         for watch in detection.stopped:
             logger.info('ev_charging_stopped', phase=watch.phase, amps=str(watch.step))
             self._event_store.add_event(_ev_event(EvChargingStopped, watch, now))
-        return detection.watches
+        return detection.watches, resumed.pending
 
 
 def _fresh(currents: Mapping[LoadPhase, Decimal]) -> bool:

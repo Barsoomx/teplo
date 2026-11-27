@@ -53,6 +53,7 @@ class ZoneDecision:
     plan: AirPlan | None
     mode: ScheduleMode
     target: ThermostatTarget
+    peak_held: bool = False
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -79,8 +80,13 @@ def decide_zone(
     else:
         floor = decide_floor_mode(zone, forced, cycle.now, clock_trusted=cycle.clock_trusted)
         mode, target = floor.mode, floor.target
+    held = _peak_held(zone, target, conditions)
     return ZoneDecision(
-        path=path, plan=plan, mode=mode, target=_backed_up(zone, _peak_held(zone, target, conditions), conditions)
+        path=path,
+        plan=plan,
+        mode=mode,
+        target=_backed_up(zone, held, conditions),
+        peak_held=held != target,
     )
 
 
@@ -156,7 +162,7 @@ def _mode_followed(
     outcome: ZoneCycleOutcome,
     cycle: CycleConditions,
 ) -> ScheduleMode | None:
-    if not cycle.clock_trusted:
+    if not cycle.clock_trusted or decision.peak_held:
         return None
 
     if decision.mode is ScheduleMode.NIGHT and outcome not in FOLLOWED:

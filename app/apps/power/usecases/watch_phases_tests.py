@@ -20,6 +20,7 @@ from apps.devices.services.phase_meter_store import PhaseMeterStore
 from apps.devices.services.state_store import ClimateUnitStateStore, PlugStateStore, ThermostatStateStore
 from apps.power.domain.control import EstimateSettings, LoadControl, PhaseThresholds
 from apps.power.domain.estimate import EstimateBasis, EstimatePart, PhaseEstimate
+from apps.power.domain.ev_detection import EvWatch, OpenEvCharge
 from apps.power.domain.events import (
     EvChargingStarted,
     EvChargingStopped,
@@ -33,7 +34,7 @@ from apps.power.domain.loads import LearnedPhase, LoadKind, LoadPhase, LoadRecor
 from apps.power.domain.meter_watch import MeterCondition
 from apps.power.domain.view import GuardView
 from apps.power.services.guard_book import GuardBook
-from apps.power.stubs import DeviceDirectoryStub, LoadSettingsStoreStub, LoadStoreStub
+from apps.power.stubs import DeviceDirectoryStub, EvChargeJournalStub, LoadSettingsStoreStub, LoadStoreStub
 from apps.power.usecases.watch_phases import WatchPhasesInputDTO, WatchPhasesOutputDTO, WatchPhasesUseCase
 
 NOW = datetime(2026, 11, 2, 18, 40, tzinfo=UTC)
@@ -169,6 +170,12 @@ def _switch_boiler_three_times(rig: GuardRig) -> list[WatchPhasesOutputDTO]:
     return outputs
 
 
+def _ev_watches(rig: GuardRig) -> tuple[EvWatch, ...]:
+    state = rig.book.state()
+    assert state is not None
+    return state.ev
+
+
 def _phases(rig: GuardRig) -> PhaseState:
     state = rig.book.state()
     assert state is not None
@@ -206,7 +213,12 @@ def _boiler(on: bool, second: int) -> PlugState:
     )
 
 
-def _rig(write_errors: tuple[Exception, ...], records: list[LoadRecord], control: LoadControl) -> GuardRig:
+def _rig(
+    write_errors: tuple[Exception, ...],
+    records: list[LoadRecord],
+    control: LoadControl,
+    charges: tuple[OpenEvCharge, ...] = (),
+) -> GuardRig:
     clock = MonotonicClockStub(now=START)
     events: list[DomainEvent] = []
     dispatcher = EventDispatcher()
@@ -236,6 +248,7 @@ def _rig(write_errors: tuple[Exception, ...], records: list[LoadRecord], control
             plugs=plugs,
             climate_units=climate_units,
             book=book,
+            ev_journal=EvChargeJournalStub(charges=charges),
             clock=clock,
             dispatcher=dispatcher,
         ),
@@ -252,6 +265,12 @@ def _rig_on_l2(control: LoadControl) -> GuardRig:
 @pytest.fixture
 def f_rig() -> GuardRig:
     return _rig((), [BOILER], CONTROL)
+
+
+@pytest.fixture
+def f_rig_after_a_restart_while_charging() -> GuardRig:
+    charge = OpenEvCharge(phase=LoadPhase.L1, amps=Decimal('35.5'), before=Decimal('3.0'))
+    return _rig((), [BOILER], CONTROL, charges=(charge,))
 
 
 @pytest.fixture
@@ -527,3 +546,17 @@ def test_ev_detection_follows_the_meter_of_the_estimated_phase(f_rig_estimating_
         EvChargingStarted(phase=LoadPhase.L2, amps=Decimal('16.0'), before=Decimal('4.0'), occurred_at=_at(306)),
         EvChargingStopped(phase=LoadPhase.L2, amps=Decimal('16.0'), before=Decimal('4.0'), occurred_at=_at(357)),
     ]
+
+
+def test_a_charge_open_in_the_journal_resumes_after_a_restart_and_stops_like_any_other(
+    f_rig_after_a_restart_while_charging: GuardRig,
+) -> None:
+    rig = f_rig_after_a_restart_while_charging
+    _seconds(rig, 3, {LoadPhase.L1: '19.2'})
+    resumed = [(watch.phase, watch.charging, watch.step) for watch in _ev_watches(rig)]
+    _seconds(rig, 60, {LoadPhase.L1: '3.0'})
+
+    assert (resumed, rig.events) == (
+        [(LoadPhase.L1, True, Decimal('35.5'))],
+        [EvChargingStopped(phase=LoadPhase.L1, amps=Decimal('35.5'), before=Decimal('3.0'), occurred_at=_at(41))],
+    )

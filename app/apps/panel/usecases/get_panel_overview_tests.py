@@ -2038,3 +2038,20 @@ def test_overview_names_the_floors_that_wait_out_the_t1_peak(
     output = f_peak_use_case.execute(GetPanelOverviewInputDTO(now=MORNING))
 
     assert [(zone.slug, zone.peak_until, zone.peak_live, zone.target_setpoint) for zone in output.zones] == expected
+
+
+@pytest.fixture
+def f_peak_dry_run_zone_use_case() -> GetPanelOverviewUseCase:
+    ClimateSettingsFactory.create(peak_floor_hold_live=True)
+    schedule = TariffScheduleFactory.create(valid_from=MORNING - timedelta(days=30))
+    TariffPeakFactory.create(schedule=schedule, start=time(6), end=time(10))
+    _zone('kitchen', 'Кухня', live_control=False)
+    return _use_case(TemperatureStateStore(unavailable_after=timedelta(minutes=10)), ControlBook())
+
+
+def test_overview_reports_a_peak_hold_as_watched_for_a_zone_whose_writes_are_not_live(
+    f_peak_dry_run_zone_use_case: GetPanelOverviewUseCase,
+) -> None:
+    zone = f_peak_dry_run_zone_use_case.execute(GetPanelOverviewInputDTO(now=MORNING)).zones[0]
+
+    assert (zone.peak, zone.peak_live, zone.target_setpoint) == (True, False, Decimal('18.0'))
