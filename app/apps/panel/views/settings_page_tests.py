@@ -163,7 +163,7 @@ def test_settings_page_shows_every_gate_read_only_with_a_link_to_the_admin(
         content.count('class="chip gate-live"'),
         [gate for gate in GATE_INPUTS if gate in content],
         m_settings_use_case.init.call_count,
-    ) == ([True] * 7, 8, 2, [], 1)
+    ) == ([True] * 7, 9, 2, [], 1)
 
 
 def test_settings_page_says_how_changes_reach_the_devices_and_that_teplo_only_watches(
