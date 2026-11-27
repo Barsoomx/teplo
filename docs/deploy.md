@@ -548,7 +548,15 @@ Rolling back past the exemption from the peak takes one step. `migrate climate 0
 ssh -p 222 root@192.168.1.1 'set -a; . /opt/etc/teplo/teplo.env; set +a; /opt/share/teplo/venv/bin/python /opt/share/teplo/current/app/manage.py migrate climate 0016'
 ```
 
-Rolling back past the tariffs takes one step. `migrate tariffs zero` undoes the site's `0017_tariff_from_the_reading` and `0016_tariff` first, which delete the readings and the two tariff schedules they seeded, then drops the tariff schedules, the meter readings and the energy days, those entered on the page or in the admin included; `migrate climate 0015` drops the gate `peak floor hold live`, so an older release lets the floors heat through the peak, and `migrate power 0008` drops the nominal voltage. Write down the readings and schedules you entered or changed first, as a later deploy seeds only its own:
+Rolling back past the energy-day parts and the reading of 27 November takes one step. `migrate tariffs 0001` undoes the site's `0017_tariff_from_the_reading` first, which deletes the reading of 27 November 2026 19:22 only while it still holds the values and the note `barsoom` seeded and leaves «Т1 6–10» where it starts, then drops the energy days' hourly kWh and partial minutes. Every tariff schedule and every other reading stays, those entered on the page or in the admin included:
+
+```sh
+ssh -p 222 root@192.168.1.1 'set -a; . /opt/etc/teplo/teplo.env; set +a; /opt/share/teplo/venv/bin/python /opt/share/teplo/current/app/manage.py migrate tariffs 0001'
+```
+
+The release that brought the peak hold and the tariffs, `f356202`, the one before the energy-day parts, needs the rollbacks down to here and no further: `migrate tariffs 0002`, `migrate climate 0016` and `migrate tariffs 0001`, then the switch of `current` and the restart, as the end of this section shows. `migrate tariffs zero` and the steps after it are only for a release older than the tariffs, and delete the schedules and readings.
+
+Rolling back past the tariffs takes one step. `migrate tariffs zero` undoes the site's `0016_tariff` first, and `0017_tariff_from_the_reading` before it where the step above has not, which delete the readings and the two tariff schedules they seeded, then drops the tariff schedules, the meter readings and the energy days, those entered on the page or in the admin included; `migrate climate 0015` drops the gate `peak floor hold live`, so an older release lets the floors heat through the peak, and `migrate power 0008` drops the nominal voltage. Write down the readings and schedules you entered or changed first, as a later deploy seeds only its own:
 
 ```sh
 ssh -p 222 root@192.168.1.1 'set -a; . /opt/etc/teplo/teplo.env; set +a; manage="/opt/share/teplo/venv/bin/python /opt/share/teplo/current/app/manage.py"; $manage migrate tariffs zero && $manage migrate climate 0015 && $manage migrate power 0008'
@@ -625,10 +633,16 @@ Rolling back past load management takes two steps first:
 
    A deploy whose `migrate` fails partway leaves `current` on the older release with the newer migrations applied so far: run the same command with `releases/<commit>` of the failed deploy in place of `current`, or deploy again.
 
-Find the release to go back to, then run the commands of every rollback it needs, newest first, with the switch of `current` and the restart at the end of the same ssh command, e.g. back past presence:
+Find the release to go back to, then run the commands of every rollback it needs, newest first, with the switch of `current` and the restart at the end of the same ssh command, e.g. back to `f356202`, the release before the energy-day parts:
 
 ```sh
 ssh -p 222 root@192.168.1.1 'ls -1t /opt/share/teplo/releases'
+ssh -p 222 root@192.168.1.1 'set -a; . /opt/etc/teplo/teplo.env; set +a; manage="/opt/share/teplo/venv/bin/python /opt/share/teplo/current/app/manage.py"; $manage migrate tariffs 0002 && $manage migrate climate 0016 && $manage migrate tariffs 0001 && ln -sfn /opt/share/teplo/releases/f356202 /opt/share/teplo/current && /opt/etc/init.d/S90teplo restart'
+```
+
+or back past presence:
+
+```sh
 ssh -p 222 root@192.168.1.1 'set -a; . /opt/etc/teplo/teplo.env; set +a; manage="/opt/share/teplo/venv/bin/python /opt/share/teplo/current/app/manage.py"; $manage migrate tariffs 0002 && $manage migrate climate 0016 && $manage migrate tariffs zero && $manage migrate climate 0015 && $manage migrate power 0008 && $manage migrate devices 0005 && $manage migrate devices 0004 && $manage migrate climate 0014 && ln -sfn /opt/share/teplo/releases/<previous> /opt/share/teplo/current && /opt/etc/init.d/S90teplo restart'
 ```
 

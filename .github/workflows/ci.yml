@@ -263,6 +263,19 @@ jobs:
           poetry run python app/manage.py shell -c "from zoneinfo import ZoneInfo; from apps.tariffs.models import MeterReading, TariffSchedule; moscow = ZoneInfo('Europe/Moscow'); assert (sorted((schedule.name, schedule.valid_from.astimezone(moscow).isoformat(), schedule.peaks.count()) for schedule in TariffSchedule.objects.all()), sorted(MeterReading.objects.values_list('note', flat=True))) == ([('День 7–23', '2022-11-14T00:00:00+03:00', 1), ('Т1 6–10', '2026-11-28T00:00:00+03:00', 1), ('Т2 весь день', '2026-11-27T13:58:00+03:00', 0)], ['Нартис-300', 'с панели'])"
           poetry run python app/manage.py migrate site_barsoom 0016 --noinput
           poetry run python app/manage.py shell -c "from apps.tariffs.models import MeterReading; assert sorted(MeterReading.objects.values_list('note', flat=True)) == ['Нартис-300', 'с панели']"
+      - name: Site migrations roll back to the release before the energy-day parts and keep the owner's tariff and readings
+        env:
+          DJANGO_SETTINGS_MODULE: settings.settings
+          DJANGO_SECRET_KEY: ci-site-migrations-only
+        run: |
+          cp /tmp/teplo-barsoom-owner-tariff.sqlite3 /tmp/teplo-barsoom-before-parts.sqlite3
+          export TEPLO_SITE=barsoom TEPLO_DB_PATH=/tmp/teplo-barsoom-before-parts.sqlite3
+          poetry run python app/manage.py migrate --noinput
+          poetry run python app/manage.py migrate tariffs 0002 --noinput
+          poetry run python app/manage.py migrate climate 0016 --noinput
+          poetry run python app/manage.py migrate tariffs 0001 --noinput
+          poetry run python app/manage.py shell -c "from zoneinfo import ZoneInfo; from django.db import connection; from django.db.migrations.recorder import MigrationRecorder; from apps.tariffs.models import MeterReading, TariffSchedule; moscow = ZoneInfo('Europe/Moscow'); cursor = connection.cursor(); columns = lambda table: [column.name for column in connection.introspection.get_table_description(cursor, table)]; applied = MigrationRecorder(connection).applied_migrations(); latest = lambda app: max(name for label, name in applied if label == app); assert ([latest(app) for app in ('climate', 'power', 'tariffs', 'site_barsoom')], 'hourly' in columns('tariffs_energyday'), 'partial_minutes' in columns('tariffs_energyday'), 'tariffs_energyreportsettings' in connection.introspection.table_names(), 'peak_exempt' in columns('climate_zone'), 'peak_floor_hold_live' in columns('climate_climatesettings'), 'nominal_voltage' in columns('power_loadsettings'), sorted((schedule.name, schedule.valid_from.astimezone(moscow).isoformat(), schedule.peaks.count()) for schedule in TariffSchedule.objects.all()), sorted(MeterReading.objects.values_list('note', flat=True))) == (['0016_peak_floor_hold', '0009_nominal_voltage', '0001_initial', '0016_tariff'], False, False, False, False, True, True, [('День 7–23', '2022-11-14T00:00:00+03:00', 1), ('Т1 6–10', '2026-11-28T00:00:00+03:00', 1), ('Т2 весь день', '2026-11-27T13:58:00+03:00', 0)], ['Нартис-300', 'с панели'])"
+          poetry run python app/manage.py migrate --noinput
       - name: Site migrations move Bathroom 2F's late window only where it still reads 12:00–13:00
         env:
           DJANGO_SETTINGS_MODULE: settings.settings
