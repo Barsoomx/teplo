@@ -50,6 +50,7 @@ class ZoneSettings:
     last_air_dry_run_at: datetime | None
     room_slug: str | None = None
     manual_until: datetime | None = None
+    peak_exempt: bool = False
 
     def is_boosted(self, now: datetime) -> bool:
         return self.boost_until is not None and now < self.boost_until <= now + BOOST_DURATION

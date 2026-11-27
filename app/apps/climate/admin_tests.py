@@ -922,3 +922,19 @@ def test_reset_learning_action_resets_the_zones_that_learned_and_names_them(
         [('hallway', None, 0, 0), ('kitchen', None, 0, 1), ('living-room', None, 0, 1)],
         [('zone_learning_reset', 'kitchen'), ('zone_learning_reset', 'living-room')],
     )
+
+
+def test_zone_page_edits_whether_the_floor_heats_through_the_t1_peak(
+    f_zone_admin: ZoneAdmin,
+    f_request: HttpRequest,
+    f_kitchen: Zone,
+) -> None:
+    form = f_zone_admin.get_form(f_request, f_kitchen)
+
+    assert (
+        'peak_exempt' in form.base_fields,
+        'peak_exempt' in f_zone_admin.get_readonly_fields(f_request, f_kitchen),
+    ) == (
+        True,
+        False,
+    )

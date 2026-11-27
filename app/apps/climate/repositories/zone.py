@@ -70,6 +70,7 @@ class ZoneRepository:
                 live_control=zone.live_control,
                 air_control_live=zone.air_control_live,
                 room=_comfort_room(zone),
+                peak_exempt=zone.peak_exempt,
             )
             for zone in Zone.objects.select_related('room__climate').order_by('slug')
         ]
@@ -163,4 +164,5 @@ def _to_settings(zone: Zone) -> ZoneSettings:
         last_air_dry_run_at=zone.last_air_dry_run_at,
         room_slug=None if zone.room is None else zone.room.slug,
         manual_until=zone.manual_until,
+        peak_exempt=zone.peak_exempt,
     )

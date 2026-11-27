@@ -117,7 +117,7 @@ class RoomIntents:
         )
 
     def _peak_of(self, zone: ZoneSettings, intent: RoomIntent | None) -> PeakHold | None:
-        if self.peak is None or zone.is_boosted(self.now):
+        if self.peak is None or zone.peak_exempt or zone.is_boosted(self.now):
             return None
 
         return None if intent is not None and intent.raised_by_override else self.peak

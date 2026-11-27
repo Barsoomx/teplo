@@ -471,7 +471,8 @@ The floors waiting out the T1 peak ship watching only (`docs/design.md`, section
 1. Check the tariff in `/admin/tariffs/tariffschedule/`: `barsoom` seeds «День 7–23» from 14 November 2022, T1 07:00–23:00, and «Т1 6–10» from 27 November 2026 19:22, T1 06:00–10:00, both at 10.11 and 4.61 ₽/kWh; the owner's own schedules on the router stay as he set them. A new tariff is a new schedule from the moment the meter switches to it, never an edit of the old one, which still counts the days before; an interval across midnight is two rows, 22:00–00:00 and 00:00–02:00.
 2. Watch the journal for a morning or two: «Полы ждали бы конца пика Т1 до 10:00» with «Наблюдение: полы греют как обычно» at 06:00 and «Пик Т1 кончился» at 10:00, and each floor tile reads «Пик Т1 до 10:00: наблюдение» meanwhile.
 3. Tick `peak floor hold live` in `/admin/climate/climatesettings/`, in the list or on the page. From the next cycle every floor in the peak takes its idle floor setpoint, 18 °C, at its zone's next allowed write, journaled «Полы ждут конца пика Т1 до 10:00», its tile reads «Пик Т1: пол ждёт до 10:00», and the settings page shows «Полы ждут конца пика Т1» as «Работает». At 10:00 the floors take their schedule back at their next allowed write, «Пик Т1 кончился, полы снова греют». A boost, or «+» and «холодно» in a room, keeps that floor heating through the peak; the water heaters, the convector and the air conditioner are not held. Floors learn nothing while the peak holds them.
-4. Unticking the gate lets the floors heat through the peak again from the next cycle.
+4. A floor that should heat through the peak anyway gets `peak exempt` on its zone's page in `/admin/climate/zone/`; its card on the settings page then reads «Пик Т1: Греет без паузы». `barsoom` exempts Bathroom 2F and starts its late-morning window at 09:00.
+5. Unticking the gate lets the floors heat through the peak again from the next cycle.
 
 ### Presence in the office
 
@@ -520,7 +521,13 @@ The page «Электричество» (`/energy/`) counts the month by the met
 
 An older release does not know the migrations of a newer one, so undo them before it runs, from the release you leave and the newest first.
 
-The release you leave runs on while its migrations are undone, and from its first rollback on, `migrate tariffs zero` past the tariffs, its reads fail on the tables and columns they drop: it controls nothing, load management included, and its dashboard, journal and admin pages fail until the restart. So do every admin step of the rollbacks you are going to run first, while it still runs whole: untick the convector's `live` and wait until no load reads «Отключена», untick `load management live` and wait the same way when you go back past load management, and delete what would stop a rollback, the air conditioner's load, heat source and device, presence sources besides the office computer and heaters besides the convector, as each rollback below says. Then run the rollbacks' commands, the switch of `current` and the restart as one ssh command, as the end of this section shows, so the gap lasts seconds, as in a deploy.
+The release you leave runs on while its migrations are undone, and from its first rollback on, `migrate climate 0016` past the exemption from the peak, its reads fail on the tables and columns they drop: it controls nothing, load management included, and its dashboard, journal and admin pages fail until the restart. So do every admin step of the rollbacks you are going to run first, while it still runs whole: untick the convector's `live` and wait until no load reads «Отключена», untick `load management live` and wait the same way when you go back past load management, and delete what would stop a rollback, the air conditioner's load, heat source and device, presence sources besides the office computer and heaters besides the convector, as each rollback below says. Then run the rollbacks' commands, the switch of `current` and the restart as one ssh command, as the end of this section shows, so the gap lasts seconds, as in a deploy.
+
+Rolling back past the exemption from the peak takes one step. `migrate climate 0016` undoes the site's `0018_bathroom_2f_through_the_peak` first, which makes Bathroom 2F wait out the peak again and moves its window 09:00–13:00 back to 12:00–13:00, then drops `peak exempt`:
+
+```sh
+ssh -p 222 root@192.168.1.1 'set -a; . /opt/etc/teplo/teplo.env; set +a; /opt/share/teplo/venv/bin/python /opt/share/teplo/current/app/manage.py migrate climate 0016'
+```
 
 Rolling back past the tariffs takes one step. `migrate tariffs zero` undoes the site's `0017_tariff_from_the_reading` and `0016_tariff` first, which delete the readings and the two tariff schedules they seeded, then drops the tariff schedules, the meter readings and the energy days, those entered on the page or in the admin included; `migrate climate 0015` drops the gate `peak floor hold live`, so an older release lets the floors heat through the peak, and `migrate power 0008` drops the nominal voltage. Write down the readings and schedules you entered or changed first, as a later deploy seeds only its own:
 
@@ -603,7 +610,7 @@ Find the release to go back to, then run the commands of every rollback it needs
 
 ```sh
 ssh -p 222 root@192.168.1.1 'ls -1t /opt/share/teplo/releases'
-ssh -p 222 root@192.168.1.1 'set -a; . /opt/etc/teplo/teplo.env; set +a; manage="/opt/share/teplo/venv/bin/python /opt/share/teplo/current/app/manage.py"; $manage migrate tariffs zero && $manage migrate climate 0015 && $manage migrate power 0008 && $manage migrate devices 0005 && $manage migrate devices 0004 && $manage migrate climate 0014 && ln -sfn /opt/share/teplo/releases/<previous> /opt/share/teplo/current && /opt/etc/init.d/S90teplo restart'
+ssh -p 222 root@192.168.1.1 'set -a; . /opt/etc/teplo/teplo.env; set +a; manage="/opt/share/teplo/venv/bin/python /opt/share/teplo/current/app/manage.py"; $manage migrate climate 0016 && $manage migrate tariffs zero && $manage migrate climate 0015 && $manage migrate power 0008 && $manage migrate devices 0005 && $manage migrate devices 0004 && $manage migrate climate 0014 && ln -sfn /opt/share/teplo/releases/<previous> /opt/share/teplo/current && /opt/etc/init.d/S90teplo restart'
 ```
 
 A rollback that stops anyway, on a row the admin steps missed, ends the command before `current` moves, and the release you leave runs on with the migrations undone so far. Migrate it forward again and restart it, which brings back its control and its admin, delete there what the rollback named, then run the command again:

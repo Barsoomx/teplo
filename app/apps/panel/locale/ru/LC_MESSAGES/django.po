@@ -1767,3 +1767,12 @@ msgstr "teplo: %(kwh)s кВт·ч"
 
 msgid "the month is over: enter the readings"
 msgstr "месяц кончился: передайте показания"
+
+msgid "T1 peak"
+msgstr "Пик Т1"
+
+msgid "Heats through it"
+msgstr "Греет без паузы"
+
+msgid "Waits it out"
+msgstr "Ждёт конца"

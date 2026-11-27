@@ -783,6 +783,11 @@ LOWERED = RoomIntent(
             replace(KITCHEN, room_slug=None),
             ZoneIntent(forced=(), backup=False, learns=False, peak=PEAK),
         ),
+        (
+            replace(INTENTS, peak=PEAK),
+            replace(KITCHEN, room_slug='bedroom', peak_exempt=True),
+            ZoneIntent(forced=(), backup=False, learns=True),
+        ),
     ],
     ids=[
         'held_and_learns_nothing',
@@ -791,6 +796,7 @@ LOWERED = RoomIntent(
         'override_lowering_the_room_is_held_too',
         'boost_wins',
         'zone_without_a_room_is_held',
+        'zone_exempt_from_the_hold_heats_through',
     ],
 )
 def test_zone_waits_out_the_peak_unless_the_owner_asked_for_heat(

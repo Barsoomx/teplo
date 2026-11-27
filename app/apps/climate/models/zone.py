@@ -12,6 +12,10 @@ SETPOINT_VALIDATORS = [MinValueValidator(SETPOINT_MIN), MaxValueValidator(SETPOI
 IDLE_NOT_BELOW_FLOOR_LIMIT = gettext_lazy(
     'The idle floor setpoint must be below the floor limit setpoint, or air mode would idle warmer than it heats',
 )
+PEAK_EXEMPT_HELP = gettext_lazy(
+    'While on, this floor heats through the T1 peak as if there were no hold, still under sheds, the write budget '
+    'and holds by hand',
+)
 
 
 class Zone(models.Model):
@@ -92,6 +96,7 @@ class Zone(models.Model):
     last_dry_run_at = models.DateTimeField(null=True, blank=True)
     last_air_dry_run_at = models.DateTimeField(null=True, blank=True)
     manual_until = models.DateTimeField(null=True, blank=True)
+    peak_exempt = models.BooleanField(default=False, db_default=False, help_text=PEAK_EXEMPT_HELP)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 

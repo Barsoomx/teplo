@@ -62,6 +62,7 @@ jobs:
           TEPLO_SITE=example TEPLO_DB_PATH=/tmp/teplo-example.sqlite3 poetry run python app/manage.py shell -c "from apps.devices.models import Device; assert not Device.objects.filter(kind='presence_sensor').exists()"
           TEPLO_SITE=barsoom TEPLO_DB_PATH=/tmp/teplo-barsoom.sqlite3 poetry run python app/manage.py shell -c "from datetime import datetime; from zoneinfo import ZoneInfo; from apps.climate.repositories.climate_settings import ClimateSettingsRepository; from apps.power.repositories.load_settings import LoadSettingsRepository; from apps.tariffs.domain.tariff import Register; from apps.tariffs.repositories.meter_reading import MeterReadingRepository; from apps.tariffs.repositories.tariff_schedule import TariffScheduleRepository; moscow = ZoneInfo('Europe/Moscow'); book = TariffScheduleRepository.book(); at = lambda day, hour: datetime(2026, 11, day, hour, tzinfo=moscow); assert (sorted((schedule.name, schedule.valid_from.astimezone(moscow).isoformat(), str(schedule.t1_price), str(schedule.t2_price), [(peak.start.isoformat(), peak.end.isoformat()) for peak in schedule.peaks]) for schedule in book.schedules), [book.register_at(at(20, 8)), book.register_at(at(20, 22)), book.register_at(at(27, 12)), book.register_at(at(27, 20)), book.register_at(at(28, 8)), book.register_at(at(28, 12))], book.peak_until(at(28, 7)), [(reading.taken_at.astimezone(moscow).isoformat(), str(reading.t1_kwh), str(reading.t2_kwh)) for reading in MeterReadingRepository.readings()], ClimateSettingsRepository.gates().peak_floor_hold_live, str(LoadSettingsRepository.nominal_voltage())) == ([('День 7–23', '2022-11-14T00:00:00+03:00', '10.11', '4.61', [('07:00:00', '23:00:00')]), ('Т1 6–10', '2026-11-27T19:22:00+03:00', '10.11', '4.61', [('06:00:00', '10:00:00')])], [Register.T1, Register.T1, Register.T1, Register.T2, Register.T1, Register.T2], at(28, 10), [('2026-11-18T19:59:00+03:00', '58176.154', '25169.259'), ('2026-11-27T19:22:00+03:00', '58480.135', '25316.042')], False, '230.0')"
           TEPLO_SITE=example TEPLO_DB_PATH=/tmp/teplo-example.sqlite3 poetry run python app/manage.py shell -c "from apps.tariffs.models import MeterReading, TariffSchedule; assert (TariffSchedule.objects.exists(), MeterReading.objects.exists()) == (False, False)"
+          TEPLO_SITE=barsoom TEPLO_DB_PATH=/tmp/teplo-barsoom.sqlite3 poetry run python app/manage.py shell -c "from apps.climate.models import Zone; assert list(Zone.objects.filter(peak_exempt=True).values_list('slug', flat=True)) == ['bathroom-2f']"
       - name: Site migrations stop before a room loses its comfort or the bedroom its backup heat
         env:
           DJANGO_SETTINGS_MODULE: settings.settings
@@ -241,7 +242,7 @@ jobs:
             poetry run python app/manage.py migrate tariffs zero --noinput
             poetry run python app/manage.py migrate climate 0015 --noinput
             poetry run python app/manage.py migrate power 0008 --noinput
-            poetry run python app/manage.py shell -c "from django.db import connection; cursor = connection.cursor(); columns = lambda table: [column.name for column in connection.introspection.get_table_description(cursor, table)]; assert ([table for table in connection.introspection.table_names() if table.startswith('tariffs_')], 'peak_floor_hold_live' in columns('climate_climatesettings'), 'nominal_voltage' in columns('power_loadsettings')) == ([], False, False)"
+            poetry run python app/manage.py shell -c "from django.db import connection; cursor = connection.cursor(); columns = lambda table: [column.name for column in connection.introspection.get_table_description(cursor, table)]; assert ([table for table in connection.introspection.table_names() if table.startswith('tariffs_')], 'peak_floor_hold_live' in columns('climate_climatesettings'), 'peak_exempt' in columns('climate_zone'), 'nominal_voltage' in columns('power_loadsettings')) == ([], False, False, False)"
             poetry run python app/manage.py migrate --noinput
           done
           TEPLO_SITE=barsoom TEPLO_DB_PATH=/tmp/teplo-barsoom-tariffs.sqlite3 poetry run python app/manage.py shell -c "from apps.tariffs.models import MeterReading, TariffPeak, TariffSchedule; assert (sorted(TariffSchedule.objects.values_list('name', flat=True)), TariffPeak.objects.count(), MeterReading.objects.count()) == (['День 7–23', 'Т1 6–10'], 2, 2)"
@@ -259,6 +260,19 @@ jobs:
           poetry run python app/manage.py shell -c "from zoneinfo import ZoneInfo; from apps.tariffs.models import MeterReading, TariffSchedule; moscow = ZoneInfo('Europe/Moscow'); assert (sorted((schedule.name, schedule.valid_from.astimezone(moscow).isoformat(), schedule.peaks.count()) for schedule in TariffSchedule.objects.all()), sorted(MeterReading.objects.values_list('note', flat=True))) == ([('День 7–23', '2022-11-14T00:00:00+03:00', 1), ('Т1 6–10', '2026-11-28T00:00:00+03:00', 1), ('Т2 весь день', '2026-11-27T13:58:00+03:00', 0)], ['Нартис-300', 'с панели'])"
           poetry run python app/manage.py migrate site_barsoom 0016 --noinput
           poetry run python app/manage.py shell -c "from apps.tariffs.models import MeterReading; assert sorted(MeterReading.objects.values_list('note', flat=True)) == ['Нартис-300', 'с панели']"
+      - name: Site migrations move Bathroom 2F's late window only where it still reads 12:00–13:00
+        env:
+          DJANGO_SETTINGS_MODULE: settings.settings
+          DJANGO_SECRET_KEY: ci-site-migrations-only
+        run: |
+          cp /tmp/teplo-barsoom.sqlite3 /tmp/teplo-barsoom-bathroom.sqlite3
+          export TEPLO_SITE=barsoom TEPLO_DB_PATH=/tmp/teplo-barsoom-bathroom.sqlite3
+          poetry run python app/manage.py migrate site_barsoom 0017 --noinput
+          poetry run python app/manage.py shell -c "from datetime import time; from apps.climate.models import ComfortPeriod, RoomClimate, Zone; climate = RoomClimate.objects.get(room__slug='bathroom-2f'); ComfortPeriod.objects.filter(room_climate=climate).delete(); [ComfortPeriod.objects.create(room_climate=climate, weekday=day, start=time(*start), end=time(*end)) for day, start, end in ((0, (0, 0), (2, 30)), (0, (12, 0), (13, 0)), (1, (10, 0), (11, 0)), (1, (12, 0), (13, 0)))]; assert Zone.objects.get(slug='bathroom-2f').peak_exempt is False"
+          poetry run python app/manage.py migrate --noinput
+          poetry run python app/manage.py shell -c "from datetime import time; from apps.climate.models import ComfortPeriod, Zone; assert (sorted(ComfortPeriod.objects.filter(room_climate__room__slug='bathroom-2f').values_list('weekday', 'start', 'end')), Zone.objects.get(slug='bathroom-2f').peak_exempt) == ([(0, time(0, 0), time(2, 30)), (0, time(9, 0), time(13, 0)), (1, time(10, 0), time(11, 0)), (1, time(12, 0), time(13, 0))], True)"
+          poetry run python app/manage.py migrate site_barsoom 0017 --noinput
+          poetry run python app/manage.py shell -c "from datetime import time; from apps.climate.models import ComfortPeriod; assert sorted(ComfortPeriod.objects.filter(room_climate__room__slug='bathroom-2f', weekday=0).values_list('start', 'end')) == [(time(0, 0), time(2, 30)), (time(12, 0), time(13, 0))]"
       - name: Deploy steps run in their order on an empty database
         env:
           DJANGO_SETTINGS_MODULE: settings.settings

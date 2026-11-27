@@ -163,7 +163,7 @@ def test_settings_page_shows_every_gate_read_only_with_a_link_to_the_admin(
         content.count('class="chip gate-live"'),
         [gate for gate in GATE_INPUTS if gate in content],
         m_settings_use_case.init.call_count,
-    ) == ([True] * 7, 9, 2, [], 1)
+    ) == ([True] * 7, 11, 2, [], 1)
 
 
 def test_settings_page_says_how_changes_reach_the_devices_and_that_teplo_only_watches(
@@ -356,3 +356,24 @@ def test_settings_page_shows_the_occupancy_gate_of_a_room_with_a_presence_source
         'По присутствию' in bedroom,
         m_occupancy_settings_use_case.init.call_count,
     ) == (True, True, True, False, 1)
+
+
+@pytest.fixture
+def m_exempt_zone_settings_use_case(settings_page: GetSettingsPageOutputDTO) -> Iterator[MagicMock]:
+    zones = tuple(replace(zone, peak_exempt=index == 0) for index, zone in enumerate(settings_page.zones))
+    with mock.patch('apps.panel.views.settings_page.GetSettingsPageUseCase') as use_case:
+        use_case.init.return_value.execute.return_value = replace(settings_page, zones=zones)
+        yield use_case
+
+
+def test_settings_page_says_which_floors_heat_through_the_t1_peak(
+    f_russian_client: Client,
+    m_exempt_zone_settings_use_case: MagicMock,
+) -> None:
+    content = f_russian_client.get('/settings/').content.decode()
+
+    assert (
+        content.count('<span class="gate-label">Пик Т1</span><span class="chip">Греет без паузы</span>'),
+        content.count('<span class="gate-label">Пик Т1</span><span class="chip">Ждёт конца</span>'),
+        m_exempt_zone_settings_use_case.init.call_count,
+    ) == (1, 1, 1)

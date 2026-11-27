@@ -96,3 +96,6 @@ msgstr "В этой комнате тёплый пол: полы не следу
 
 msgid "While on, every floor holds its idle floor setpoint through the T1 peak of the tariff in force, unless it is boosted or its room’s override raises its target; while off, the peak is only journaled"
 msgstr "Пока включено, каждый пол держит idle floor setpoint весь пик Т1 действующего тарифа, если его не бустят и ручная цель комнаты его не поднимает; пока выключено, пик только пишется в журнал"
+
+msgid "While on, this floor heats through the T1 peak as if there were no hold, still under sheds, the write budget and holds by hand"
+msgstr "Пока включено, этот пол греет в пик Т1, как будто удержания нет, но по-прежнему подчиняется отключениям, бюджету записей и ручным изменениям"

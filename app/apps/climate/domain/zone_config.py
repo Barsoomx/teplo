@@ -60,6 +60,7 @@ class ZoneConfigRecord:
     live_control: bool
     air_control_live: bool
     room: str | None = None
+    peak_exempt: bool = False
 
 
 def tenths(value: Decimal) -> Decimal:
