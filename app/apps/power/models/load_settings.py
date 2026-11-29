@@ -69,7 +69,13 @@ class LoadSettings(models.Model):
         default='',
         db_default='',
     )
-    estimated_until = models.DateTimeField(null=True, blank=True, db_default=None, help_text=ESTIMATED_UNTIL_HELP)
+    estimated_until = models.DateTimeField(
+        null=True,
+        blank=True,
+        default=None,
+        db_default=None,
+        help_text=ESTIMATED_UNTIL_HELP,
+    )
     estimated_base_amps = models.DecimalField(
         max_digits=4,
         decimal_places=1,

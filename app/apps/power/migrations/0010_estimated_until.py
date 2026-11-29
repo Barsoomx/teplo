@@ -13,6 +13,6 @@ class Migration(migrations.Migration):
         migrations.AddField(
             model_name='loadsettings',
             name='estimated_until',
-            field=models.DateTimeField(blank=True, db_default=None, help_text='The moment a clamp started measuring the estimated phase, the first minute it reads: from then on load management and the energy count read the clamp, and the minutes before it keep the estimate, so leave the estimated phase set', null=True),
+            field=models.DateTimeField(blank=True, db_default=None, default=None, help_text='The moment a clamp started measuring the estimated phase, the first minute it reads: from then on load management and the energy count read the clamp, and the minutes before it keep the estimate, so leave the estimated phase set', null=True),
         ),
     ]
