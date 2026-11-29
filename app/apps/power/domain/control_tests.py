@@ -1,10 +1,10 @@
 from dataclasses import replace
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 
 import pytest
 
-from apps.power.domain.control import LoadControl, PhaseThresholds, commands_live, starts_live
+from apps.power.domain.control import EstimateSettings, LoadControl, PhaseThresholds, commands_live, starts_live
 from apps.power.domain.loads import LoadKind, LoadPhase, LoadRecord
 
 CONTROL = LoadControl(
@@ -43,6 +43,8 @@ CONVECTOR = replace(
     device_slug='heater-office',
     source_slug='convector-office',
 )
+CLAMPED_AT = datetime(2026, 11, 29, 19, 51, tzinfo=UTC)
+ESTIMATING_L2 = EstimateSettings(phase=LoadPhase.L2, base_amps=Decimal('2.0'))
 
 
 @pytest.mark.parametrize(
@@ -101,3 +103,22 @@ def test_start_of_a_zone_waits_for_a_permit_only_when_its_write_and_its_load_are
     control = replace(CONTROL, live=management_live)
 
     assert starts_live(control, load, writes_live=writes_live) is expected
+
+
+@pytest.mark.parametrize(
+    ('estimate', 'now', 'expected'),
+    [
+        (ESTIMATING_L2, CLAMPED_AT, LoadPhase.L2),
+        (replace(ESTIMATING_L2, until=CLAMPED_AT), CLAMPED_AT - timedelta(seconds=1), LoadPhase.L2),
+        (replace(ESTIMATING_L2, until=CLAMPED_AT), CLAMPED_AT, None),
+        (replace(ESTIMATING_L2, until=CLAMPED_AT), CLAMPED_AT + timedelta(days=1), None),
+        (replace(ESTIMATING_L2, phase=None), CLAMPED_AT, None),
+    ],
+    ids=['without_an_end', 'before_its_end', 'at_its_end', 'after_its_end', 'no_phase_estimated'],
+)
+def test_estimate_is_in_force_until_the_moment_its_clamp_reads(
+    estimate: EstimateSettings,
+    now: datetime,
+    expected: LoadPhase | None,
+) -> None:
+    assert estimate.phase_at(now) is expected

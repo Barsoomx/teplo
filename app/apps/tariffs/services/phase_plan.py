@@ -50,4 +50,5 @@ class PhasePlanReader:
                 ),
             ),
             voltage=self._voltage.nominal_voltage(),
+            estimated_until=None if estimated is None else control.estimate.until,
         )

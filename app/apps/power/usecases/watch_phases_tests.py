@@ -19,7 +19,7 @@ from apps.devices.domain.readings import (
 from apps.devices.services.phase_meter_store import PhaseMeterStore
 from apps.devices.services.state_store import ClimateUnitStateStore, PlugStateStore, ThermostatStateStore
 from apps.power.domain.control import EstimateSettings, LoadControl, PhaseThresholds
-from apps.power.domain.estimate import EstimateBasis, EstimatePart, PhaseEstimate
+from apps.power.domain.estimate import EstimateBasis, EstimateMean, EstimatePart, PhaseEstimate
 from apps.power.domain.ev_detection import EvWatch, OpenEvCharge
 from apps.power.domain.events import (
     EvChargingStarted,
@@ -103,6 +103,7 @@ CONVECTOR = replace(
     rated_amps=Decimal('8.7'),
 )
 ESTIMATING_L2 = replace(CONTROL, estimate=EstimateSettings(phase=LoadPhase.L2, base_amps=Decimal('2.0')))
+L2_CLAMPED_SINCE_NOW = replace(ESTIMATING_L2, estimate=replace(ESTIMATING_L2.estimate, until=NOW))
 ESTIMATE_BASE = EstimatePart(load=None, amps=Decimal('2.0'), basis=EstimateBasis.BASE)
 BATHROOM_START = LoadStatus(
     slug='bathroom-1f',
@@ -286,6 +287,16 @@ def f_rig_estimating_l2() -> GuardRig:
 @pytest.fixture
 def f_rig_measuring_l2() -> GuardRig:
     return _rig_on_l2(CONTROL)
+
+
+@pytest.fixture
+def f_rig_whose_l2_estimate_ends_at_its_third_second() -> GuardRig:
+    return _rig_on_l2(replace(ESTIMATING_L2, estimate=replace(ESTIMATING_L2.estimate, until=_at(3))))
+
+
+@pytest.fixture
+def f_rig_whose_l2_estimate_ended() -> GuardRig:
+    return _rig_on_l2(L2_CLAMPED_SINCE_NOW)
 
 
 @pytest.fixture
@@ -498,6 +509,45 @@ def test_overload_by_the_estimate_is_journaled_as_estimated_and_raises_no_alarm(
         [(), (), (), (LoadPhase.L2,)],
         [PhaseOverloaded(phase=LoadPhase.L2, amps=Decimal('24.02'), estimated=True, occurred_at=_at(4))],
         (None, False),
+    )
+
+
+def test_estimate_ends_at_the_moment_its_clamp_reads_and_its_mean_covers_the_seconds_before(
+    f_rig_whose_l2_estimate_ends_at_its_third_second: GuardRig,
+) -> None:
+    rig = f_rig_whose_l2_estimate_ends_at_its_third_second
+    _seconds(rig, 2, {LoadPhase.L2: '12.5'})
+    during = _phases(rig)
+    _seconds(rig, 2, {LoadPhase.L2: '12.5'})
+    after = _phases(rig)
+
+    assert (
+        (during.estimated, during.currents[LoadPhase.L2]),
+        (after.estimated, after.currents[LoadPhase.L2], after.estimate),
+        rig.book.capture_estimates(),
+    ) == (
+        (LoadPhase.L2, Decimal('24.02')),
+        (None, Decimal('12.5'), None),
+        (EstimateMean(phase=LoadPhase.L2, amps=Decimal('24.02')),),
+    )
+
+
+def test_overload_of_a_phase_whose_estimate_ended_is_measured_and_raises_the_alarm(
+    f_rig_whose_l2_estimate_ended: GuardRig,
+) -> None:
+    outputs = _seconds(f_rig_whose_l2_estimate_ended, 4, {LoadPhase.L2: '26.0'})
+
+    watch = _phases(f_rig_whose_l2_estimate_ended).watches[LoadPhase.L2]
+    assert (
+        [output.overloaded for output in outputs],
+        f_rig_whose_l2_estimate_ended.events,
+        watch.measured_above_since,
+        f_rig_whose_l2_estimate_ended.book.capture_estimates(),
+    ) == (
+        [(), (), (), (LoadPhase.L2,)],
+        [PhaseOverloaded(phase=LoadPhase.L2, amps=Decimal('26.0'), occurred_at=_at(4))],
+        START + 1,
+        (),
     )
 
 

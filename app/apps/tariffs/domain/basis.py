@@ -26,5 +26,5 @@ class EnergyBasis:
             )
             for schedule in self.book.schedules_between(start, end)
         )
-        canonical = '#'.join((self.plan.key, str(self.book.zone), *schedules))
+        canonical = '#'.join((self.plan.key_between(start, end), str(self.book.zone), *schedules))
         return hashlib.sha256(canonical.encode()).hexdigest()[:BASIS_LENGTH]

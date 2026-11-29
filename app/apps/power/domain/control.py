@@ -1,5 +1,5 @@
 from dataclasses import dataclass
-from datetime import timedelta
+from datetime import datetime, timedelta
 from decimal import Decimal
 
 from apps.power.domain.load_config import ESTIMATE_BASE_AMPS
@@ -23,6 +23,13 @@ class PhaseThresholds:
 class EstimateSettings:
     phase: LoadPhase | None
     base_amps: Decimal
+    until: datetime | None = None
+
+    def phase_at(self, now: datetime) -> LoadPhase | None:
+        if self.until is not None and now >= self.until:
+            return None
+
+        return self.phase
 
 
 NO_ESTIMATE = EstimateSettings(phase=None, base_amps=ESTIMATE_BASE_AMPS)

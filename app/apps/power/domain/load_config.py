@@ -1,6 +1,7 @@
 from collections import Counter
 from collections.abc import Mapping
 from dataclasses import dataclass
+from datetime import datetime
 from decimal import ROUND_HALF_UP, Decimal
 
 from apps.core.domain.settings import SettingProblem
@@ -61,6 +62,8 @@ class LoadSettingsRecord:
     id: int | None
     config: LoadSettingsConfig
     load_management_live: bool
+    estimated_phase: LoadPhase | None = None
+    estimated_until: datetime | None = None
 
 
 @dataclass(frozen=True, kw_only=True)

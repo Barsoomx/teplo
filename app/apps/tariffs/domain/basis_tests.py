@@ -37,6 +37,16 @@ BASIS = EnergyBasis(book=TariffBook(schedules=(DAY_NIGHT, MORNING_PEAK), zone=MO
 BEFORE_THE_CHANGE = date(2026, 11, 20)
 DAY_OF_THE_CHANGE = date(2026, 11, 27)
 AFTER_THE_CHANGE = date(2026, 11, 28)
+DAY_BEFORE_THE_CLAMP = date(2026, 11, 28)
+DAY_OF_THE_CLAMP = date(2026, 11, 29)
+DAY_AFTER_THE_CLAMP = date(2026, 11, 30)
+CLAMPED_FROM_22_51 = replace(BASIS, plan=replace(PLAN, estimated_until=datetime(2026, 11, 29, 22, 51, tzinfo=MOSCOW)))
+CLAMPED_WITHOUT_ITS_FLOORS = replace(CLAMPED_FROM_22_51, plan=replace(CLAMPED_FROM_22_51.plan, floors=()))
+CLAMPED_FROM_MIDNIGHT = replace(BASIS, plan=replace(PLAN, estimated_until=datetime(2026, 11, 30, tzinfo=MOSCOW)))
+EVERY_CLAMP = replace(
+    BASIS,
+    plan=replace(PLAN, clamped=('l1', 'l2', 'l3'), estimated=None, plugs=(), units=(), floors=()),
+)
 
 
 @pytest.mark.parametrize(
@@ -68,3 +78,37 @@ def test_basis_ignores_the_name_of_a_schedule() -> None:
     renamed = replace(BASIS, book=replace(BASIS.book, schedules=(DAY_NIGHT, replace(MORNING_PEAK, name='Пик'))))
 
     assert renamed.day_key(AFTER_THE_CHANGE) == BASIS.day_key(AFTER_THE_CHANGE)
+
+
+@pytest.mark.parametrize(
+    ('day', 'kept'),
+    [
+        (BEFORE_THE_CHANGE, True),
+        (DAY_BEFORE_THE_CLAMP, True),
+        (DAY_OF_THE_CLAMP, False),
+        (DAY_AFTER_THE_CLAMP, False),
+    ],
+    ids=['week_before_the_clamp', 'day_before_the_clamp', 'day_of_the_clamp', 'day_after_the_clamp'],
+)
+def test_end_of_the_estimate_leaves_the_basis_of_the_days_before_it(day: date, kept: bool) -> None:
+    assert (CLAMPED_FROM_22_51.day_key(day) == BASIS.day_key(day)) is kept
+
+
+def test_day_after_the_clamp_has_the_basis_of_a_house_whose_phase_was_always_clamped() -> None:
+    assert [
+        CLAMPED_FROM_22_51.day_key(day) == EVERY_CLAMP.day_key(day) for day in (DAY_OF_THE_CLAMP, DAY_AFTER_THE_CLAMP)
+    ] == [False, True]
+
+
+def test_loads_of_the_estimated_phase_change_the_basis_only_of_the_days_until_the_clamp() -> None:
+    assert [
+        CLAMPED_WITHOUT_ITS_FLOORS.day_key(day) == CLAMPED_FROM_22_51.day_key(day)
+        for day in (DAY_BEFORE_THE_CLAMP, DAY_OF_THE_CLAMP, DAY_AFTER_THE_CLAMP)
+    ] == [False, False, True]
+
+
+def test_clamp_from_midnight_splits_no_day() -> None:
+    assert [
+        CLAMPED_FROM_MIDNIGHT.day_key(DAY_OF_THE_CLAMP) == BASIS.day_key(DAY_OF_THE_CLAMP),
+        CLAMPED_FROM_MIDNIGHT.day_key(DAY_AFTER_THE_CLAMP) == EVERY_CLAMP.day_key(DAY_AFTER_THE_CLAMP),
+    ] == [True, True]

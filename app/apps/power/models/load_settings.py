@@ -22,6 +22,11 @@ NOMINAL_VOLTAGE_HELP = gettext_lazy(
     'The voltage the energy meter counts every minute of current at, as the clamps measure current only; '
     'the days it has rolled up are counted again with a new voltage',
 )
+ESTIMATED_UNTIL_HELP = gettext_lazy(
+    'The moment a clamp started measuring the estimated phase, the first minute it reads: from then on load '
+    'management and the energy count read the clamp, and the minutes before it keep the estimate, so leave the '
+    'estimated phase set',
+)
 ESTIMATED_PHASE_CHOICES = [('', '—'), *((phase.value, phase.value) for phase in MEASURED_PHASES)]
 
 
@@ -64,6 +69,7 @@ class LoadSettings(models.Model):
         default='',
         db_default='',
     )
+    estimated_until = models.DateTimeField(null=True, blank=True, db_default=None, help_text=ESTIMATED_UNTIL_HELP)
     estimated_base_amps = models.DecimalField(
         max_digits=4,
         decimal_places=1,

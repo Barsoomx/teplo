@@ -1,3 +1,4 @@
+from dataclasses import replace
 from datetime import datetime, time, timedelta
 from decimal import Decimal
 from zoneinfo import ZoneInfo
@@ -9,9 +10,11 @@ from apps.tariffs.domain.energy import (
     EnergyAmount,
     EnergyTally,
     HeaterReading,
+    Measurement,
     MinuteCover,
     MinuteSample,
     PhasePlan,
+    kwh,
     mean_hours,
     minute_amps,
     minute_cover,
@@ -53,6 +56,10 @@ BOOK = TariffBook(
 PEAK = datetime(2026, 11, 28, 6, 0, tzinfo=MOSCOW)
 MINUTE = timedelta(minutes=1)
 CLAMPS = {'l1': Decimal('10.0'), 'l3': Decimal('5.0')}
+CLAMPED_AT = datetime(2026, 11, 29, 22, 51, tzinfo=MOSCOW)
+BARSOOM_SINCE_THE_L2_CLAMP = replace(BARSOOM, estimated_until=CLAMPED_AT)
+ESTIMATING = Measurement(clamped=('l1', 'l3'), estimated='l2')
+EVERY_CLAMP = Measurement(clamped=('l1', 'l2', 'l3'), estimated=None)
 
 
 def _heater(*, on: bool, setpoint: str, temperature: str | None) -> HeaterReading:
@@ -107,7 +114,7 @@ def test_house_current_of_a_minute_adds_the_parts_of_the_estimated_phase(
     sample: MinuteSample,
     amps: str | None,
 ) -> None:
-    assert minute_amps(sample, BARSOOM) == (None if amps is None else Decimal(amps))
+    assert minute_amps(sample, BARSOOM, PEAK) == (None if amps is None else Decimal(amps))
 
 
 @pytest.mark.parametrize(
@@ -120,13 +127,89 @@ def test_house_current_of_a_minute_adds_the_parts_of_the_estimated_phase(
     ids=['every_clamp', 'one_clamp_silent', 'no_clamp'],
 )
 def test_a_minute_is_covered_only_when_every_clamp_reported(phases: dict[str, Decimal], cover: MinuteCover) -> None:
-    assert minute_cover(MinuteSample(phases=phases), BARSOOM) is cover
+    assert minute_cover(MinuteSample(phases=phases), BARSOOM, PEAK) is cover
 
 
 def test_house_without_an_estimated_phase_counts_its_clamps_alone() -> None:
     sample = MinuteSample(phases={'l1': Decimal('10.0'), 'l2': Decimal('0.4')}, plugs={'plug': Decimal('8.0')})
 
-    assert minute_amps(sample, CLAMPED) == Decimal('10.0')
+    assert minute_amps(sample, CLAMPED, PEAK) == Decimal('10.0')
+
+
+@pytest.mark.parametrize(
+    ('plan', 'minute', 'measurement'),
+    [
+        (BARSOOM_SINCE_THE_L2_CLAMP, CLAMPED_AT - MINUTE, ESTIMATING),
+        (BARSOOM_SINCE_THE_L2_CLAMP, CLAMPED_AT, EVERY_CLAMP),
+        (BARSOOM_SINCE_THE_L2_CLAMP, CLAMPED_AT + timedelta(days=1), EVERY_CLAMP),
+        (BARSOOM, CLAMPED_AT + timedelta(days=1), ESTIMATING),
+        (CLAMPED, CLAMPED_AT, Measurement(clamped=('l1',), estimated=None)),
+    ],
+    ids=[
+        'minute_before_the_clamp',
+        'minute_at_the_clamp',
+        'day_after_the_clamp',
+        'estimate_without_an_end',
+        'no_estimate',
+    ],
+)
+def test_measurement_of_a_minute_reads_the_clamp_of_the_estimated_phase_from_the_moment_it_reads(
+    plan: PhasePlan,
+    minute: datetime,
+    measurement: Measurement,
+) -> None:
+    assert plan.measurement_at(minute) == measurement
+
+
+@pytest.mark.parametrize(
+    ('minute', 'amps'),
+    [(CLAMPED_AT - MINUTE, '37.7'), (CLAMPED_AT, '27.5')],
+    ids=['before_the_clamp_by_its_parts', 'from_the_clamp_by_its_current'],
+)
+def test_house_current_counts_the_estimated_phase_by_its_parts_until_its_clamp_reads(
+    minute: datetime,
+    amps: str,
+) -> None:
+    sample = MinuteSample(
+        phases={**CLAMPS, 'l2': Decimal('12.5')},
+        plugs={'plug-boiler-2f': Decimal('6.0')},
+        units={'heater-office': _heater(on=True, setpoint='22', temperature='21')},
+        floors={'thermostat-bathroom-1f': _heater(on=True, setpoint='18.0', temperature='17.5')},
+    )
+
+    assert minute_amps(sample, BARSOOM_SINCE_THE_L2_CLAMP, minute) == Decimal(amps)
+
+
+@pytest.mark.parametrize(
+    ('minute', 'cover'),
+    [(CLAMPED_AT - MINUTE, MinuteCover.FULL), (CLAMPED_AT, MinuteCover.PARTIAL)],
+    ids=['before_the_clamp', 'from_the_clamp_on'],
+)
+def test_minute_from_the_clamp_on_is_covered_only_when_the_clamp_of_the_estimated_phase_reported_too(
+    minute: datetime,
+    cover: MinuteCover,
+) -> None:
+    assert minute_cover(MinuteSample(phases=CLAMPS), BARSOOM_SINCE_THE_L2_CLAMP, minute) is cover
+
+
+def test_day_split_by_the_clamp_counts_its_minutes_by_the_parts_before_it_and_by_the_clamp_from_it() -> None:
+    samples = {
+        CLAMPED_AT - MINUTE: MinuteSample(phases={**CLAMPS, 'l2': Decimal('0.2')}),
+        CLAMPED_AT: MinuteSample(phases={**CLAMPS, 'l2': Decimal('12.5')}),
+        CLAMPED_AT + MINUTE: MinuteSample(phases=CLAMPS),
+    }
+    start, end = CLAMPED_AT - MINUTE, CLAMPED_AT + 2 * MINUTE
+
+    tally = tally_energy(
+        samples,
+        BARSOOM_SINCE_THE_L2_CLAMP,
+        BOOK.segments(start, end),
+        start=start,
+        end=end,
+        zone=MOSCOW,
+    )
+
+    assert (kwh(tally.amount.total_kwh), tally.covered_minutes, tally.partial_minutes) == (Decimal('0.171'), 2, 1)
 
 
 def test_energy_of_each_minute_counts_in_the_register_at_the_price_and_in_the_hour_of_that_minute() -> None:

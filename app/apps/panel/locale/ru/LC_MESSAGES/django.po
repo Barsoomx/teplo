@@ -1783,3 +1783,11 @@ msgstr "Окно должно заканчиваться позже начала
 #, python-format
 msgid "Summary of %(day)s to Telegram: %(kwh)s kWh, %(cost)s ₽"
 msgstr "Сводка за %(day)s — в Telegram: %(kwh)s кВт·ч, %(cost)s ₽"
+
+#, python-format
+msgid "%(phase)s: estimate until %(until)s, the clamp from then on"
+msgstr "%(phase)s: оценка до %(until)s, дальше клещи"
+
+#, python-format
+msgid "%(phase)s: estimated from its loads, no clamp"
+msgstr "%(phase)s: оценка по нагрузкам, клещей нет"

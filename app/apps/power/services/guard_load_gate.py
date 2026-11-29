@@ -130,7 +130,7 @@ class GuardLoadGate:
                 request,
                 decisions[request.load.slug],
                 began=request.load.slug in began,
-                estimated=state.loads.control.estimate.phase,
+                estimated=state.phases.estimated,
                 now=now,
             )
             for key, request in requests.items()

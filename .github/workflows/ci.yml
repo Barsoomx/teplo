@@ -48,7 +48,7 @@ jobs:
           for site in example barsoom; do
             TEPLO_SITE=$site TEPLO_DB_PATH=/tmp/teplo-$site.sqlite3 poetry run python app/manage.py shell -c "from decimal import Decimal; from apps.climate.repositories.climate_settings import ClimateSettingsRepository; regulation = ClimateSettingsRepository.control().regulation; assert (regulation.start_offset, regulation.initial_early_stop_offset, regulation.min_band) == (Decimal('0.3'), Decimal('0.3'), Decimal('0.2'))"
           done
-          TEPLO_SITE=barsoom TEPLO_DB_PATH=/tmp/teplo-barsoom.sqlite3 poetry run python app/manage.py shell -c "from decimal import Decimal; from apps.power.domain.control import EstimateSettings; from apps.power.domain.loads import LoadPhase; from apps.power.repositories.load import LoadRepository; from apps.power.repositories.load_settings import LoadSettingsRepository; control = LoadSettingsRepository.control(); assert ([(load.slug, load.kind, load.device_slug, load.priority, load.phase, load.nominal_amps, load.live) for load in LoadRepository.all_records()], control.live, control.thresholds.start_ceiling, control.thresholds.shed, control.thresholds.restore, control.default_amps, control.estimate) == ([('boiler-1f', 'plug', 'plug-boiler-1f', 1, 'unknown', Decimal('6.0'), False), ('boiler-2f', 'plug', 'plug-boiler-2f', 2, 'l2', Decimal('6.0'), False), ('bathroom-1f', 'zone', 'thermostat-bathroom-1f', 3, 'l2', None, False), ('hallway', 'zone', 'thermostat-hallway', 4, 'unknown', None, False), ('kitchen', 'zone', 'thermostat-kitchen', 5, 'unknown', None, False), ('bathroom-2f', 'zone', 'thermostat-bathroom-2f', 6, 'unknown', None, False), ('living-room', 'zone', 'thermostat-living-room', 7, 'unknown', None, False), ('convector-office', 'source', 'heater-office', 8, 'l2', None, False)], False, Decimal('20.0'), Decimal('24.0'), Decimal('18.0'), Decimal('6.0'), EstimateSettings(phase=LoadPhase.L2, base_amps=Decimal('2.0')))"
+          TEPLO_SITE=barsoom TEPLO_DB_PATH=/tmp/teplo-barsoom.sqlite3 poetry run python app/manage.py shell -c "from datetime import datetime; from decimal import Decimal; from zoneinfo import ZoneInfo; from apps.power.domain.control import EstimateSettings; from apps.power.domain.loads import LoadPhase; from apps.power.repositories.load import LoadRepository; from apps.power.repositories.load_settings import LoadSettingsRepository; control = LoadSettingsRepository.control(); assert ([(load.slug, load.kind, load.device_slug, load.priority, load.phase, load.nominal_amps, load.live) for load in LoadRepository.all_records()], control.live, control.thresholds.start_ceiling, control.thresholds.shed, control.thresholds.restore, control.default_amps, control.estimate) == ([('boiler-1f', 'plug', 'plug-boiler-1f', 1, 'unknown', Decimal('6.0'), False), ('boiler-2f', 'plug', 'plug-boiler-2f', 2, 'l2', Decimal('6.0'), False), ('bathroom-1f', 'zone', 'thermostat-bathroom-1f', 3, 'l2', None, False), ('hallway', 'zone', 'thermostat-hallway', 4, 'unknown', None, False), ('kitchen', 'zone', 'thermostat-kitchen', 5, 'unknown', None, False), ('bathroom-2f', 'zone', 'thermostat-bathroom-2f', 6, 'unknown', None, False), ('living-room', 'zone', 'thermostat-living-room', 7, 'unknown', None, False), ('convector-office', 'source', 'heater-office', 8, 'l2', None, False)], False, Decimal('20.0'), Decimal('24.0'), Decimal('18.0'), Decimal('6.0'), EstimateSettings(phase=LoadPhase.L2, base_amps=Decimal('2.0'), until=datetime(2026, 11, 29, 22, 51, tzinfo=ZoneInfo('Europe/Moscow'))))"
           TEPLO_SITE=example TEPLO_DB_PATH=/tmp/teplo-example.sqlite3 poetry run python app/manage.py shell -c "from apps.power.domain.control import NO_ESTIMATE; from apps.power.repositories.load import LoadRepository; from apps.power.repositories.load_settings import LoadSettingsRepository; assert ([(load.slug, load.device_slug, load.priority, load.phase) for load in LoadRepository.all_records()], LoadSettingsRepository.control().estimate) == ([('water-heater', 'plug-water-heater', 1, 'unknown'), ('bathroom', 'thermostat-bathroom', 2, 'unknown'), ('living-room', 'thermostat-living-room', 3, 'unknown')], NO_ESTIMATE)"
           TEPLO_SITE=barsoom TEPLO_DB_PATH=/tmp/teplo-barsoom.sqlite3 poetry run python app/manage.py shell -c "from apps.devices.domain.kinds import DeviceDriver; from apps.devices.repositories.device import DeviceRepository; assert (DeviceRepository.slugs_with_driver(DeviceDriver.TUYA_SWITCHABLE_PLUG), DeviceRepository.slugs_with_driver(DeviceDriver.TUYA_PLUG), DeviceRepository.slugs_with_driver(DeviceDriver.TUYA_HEATER), DeviceRepository.slugs_with_driver(DeviceDriver.ESPHOME_CLIMATE)) == (['plug-boiler-1f', 'plug-boiler-2f'], ['plug-dishwasher', 'plug-oven', 'plug-washing-machine'], ['heater-office'], [])"
           TEPLO_SITE=example TEPLO_DB_PATH=/tmp/teplo-example.sqlite3 poetry run python app/manage.py shell -c "from apps.devices.domain.kinds import DeviceDriver; from apps.devices.repositories.device import DeviceRepository; assert (DeviceRepository.slugs_with_driver(DeviceDriver.TUYA_SWITCHABLE_PLUG), DeviceRepository.slugs_with_driver(DeviceDriver.TUYA_PLUG)) == (['plug-water-heater'], [])"
@@ -134,7 +134,7 @@ jobs:
             poetry run python app/manage.py shell -c "from apps.power.models import Load; assert sorted(Load.objects.exclude(phase='unknown').values_list('slug', 'phase')) == ([('bathroom-1f', 'l2'), ('boiler-2f', 'l2')] if '$site' == 'barsoom' else [])"
             poetry run python app/manage.py migrate --noinput
           done
-          TEPLO_SITE=barsoom TEPLO_DB_PATH=/tmp/teplo-barsoom-estimate.sqlite3 poetry run python app/manage.py shell -c "from decimal import Decimal; from apps.power.domain.control import EstimateSettings; from apps.power.domain.loads import LoadPhase; from apps.power.repositories.load_settings import LoadSettingsRepository; assert LoadSettingsRepository.control().estimate == EstimateSettings(phase=LoadPhase.L2, base_amps=Decimal('2.0'))"
+          TEPLO_SITE=barsoom TEPLO_DB_PATH=/tmp/teplo-barsoom-estimate.sqlite3 poetry run python app/manage.py shell -c "from datetime import datetime; from decimal import Decimal; from zoneinfo import ZoneInfo; from apps.power.domain.control import EstimateSettings; from apps.power.domain.loads import LoadPhase; from apps.power.repositories.load_settings import LoadSettingsRepository; assert LoadSettingsRepository.control().estimate == EstimateSettings(phase=LoadPhase.L2, base_amps=Decimal('2.0'), until=datetime(2026, 11, 29, 22, 51, tzinfo=ZoneInfo('Europe/Moscow')))"
       - name: Site migrations roll back past the heat sources
         env:
           DJANGO_SETTINGS_MODULE: settings.settings
@@ -271,6 +271,7 @@ jobs:
           cp /tmp/teplo-barsoom-owner-tariff.sqlite3 /tmp/teplo-barsoom-before-parts.sqlite3
           export TEPLO_SITE=barsoom TEPLO_DB_PATH=/tmp/teplo-barsoom-before-parts.sqlite3
           poetry run python app/manage.py migrate --noinput
+          poetry run python app/manage.py migrate power 0009 --noinput
           poetry run python app/manage.py migrate tariffs 0002 --noinput
           poetry run python app/manage.py migrate climate 0016 --noinput
           poetry run python app/manage.py migrate tariffs 0001 --noinput
@@ -303,6 +304,28 @@ jobs:
           poetry run python app/manage.py migrate climate 0017 --noinput
           poetry run python app/manage.py shell -c "from datetime import time; from apps.climate.models import ComfortPeriod; office = ComfortPeriod.objects.filter(room_climate__room__slug='office'); assert (ComfortPeriod.objects.filter(end=time(0)).exists(), sorted(set(office.exclude(weekday=0).values_list('weekday', 'start', 'end')))[:2]) == (False, [(2, time(13, 0), time(23, 45)), (3, time(13, 0), time(23, 45))])"
           poetry run python app/manage.py migrate --noinput
+      - name: Site migrations end the L2 estimate at its clamp only where it has no end yet, and back
+        env:
+          DJANGO_SETTINGS_MODULE: settings.settings
+          DJANGO_SECRET_KEY: ci-site-migrations-only
+        run: |
+          clamp="datetime(2026, 11, 29, 22, 51, tzinfo=ZoneInfo('Europe/Moscow'))"
+          ends() { poetry run python app/manage.py shell -c "from datetime import datetime; from zoneinfo import ZoneInfo; from apps.power.models import LoadSettings; $1"; }
+          cp /tmp/teplo-barsoom.sqlite3 /tmp/teplo-barsoom-clamp.sqlite3
+          export TEPLO_SITE=barsoom TEPLO_DB_PATH=/tmp/teplo-barsoom-clamp.sqlite3
+          ends "assert list(LoadSettings.objects.values_list('estimated_phase', 'estimated_until')) == [('l2', $clamp)]"
+          poetry run python app/manage.py migrate power 0009 --noinput
+          poetry run python app/manage.py shell -c "from django.db import connection; from django.db.migrations.recorder import MigrationRecorder; applied = MigrationRecorder(connection).applied_migrations(); cursor = connection.cursor(); assert (('site_barsoom', '0021_l2_clamp') in applied, ('site_barsoom', '0020_daily_energy_report') in applied, 'estimated_until' in [column.name for column in connection.introspection.get_table_description(cursor, 'power_loadsettings')]) == (False, True, False)"
+          poetry run python app/manage.py migrate --noinput
+          ends "assert list(LoadSettings.objects.values_list('estimated_phase', 'estimated_until')) == [('l2', $clamp)]; LoadSettings.objects.update(estimated_until=datetime(2026, 11, 30, 8, 0, tzinfo=ZoneInfo('Europe/Moscow')))"
+          poetry run python app/manage.py migrate site_barsoom 0020 --noinput
+          ends "assert list(LoadSettings.objects.values_list('estimated_until', flat=True)) == [datetime(2026, 11, 30, 8, 0, tzinfo=ZoneInfo('Europe/Moscow'))]; LoadSettings.objects.update(estimated_until=None, estimated_phase='l1')"
+          poetry run python app/manage.py migrate --noinput
+          ends "assert list(LoadSettings.objects.values_list('estimated_phase', 'estimated_until')) == [('l1', None)]; LoadSettings.objects.update(estimated_phase='l2', estimated_until=$clamp)"
+          poetry run python app/manage.py migrate site_barsoom 0020 --noinput
+          ends "assert list(LoadSettings.objects.values_list('estimated_phase', 'estimated_until')) == [('l2', None)]"
+          poetry run python app/manage.py migrate --noinput
+          ends "assert list(LoadSettings.objects.values_list('estimated_phase', 'estimated_until')) == [('l2', $clamp)]"
       - name: Deploy steps run in their order on an empty database
         env:
           DJANGO_SETTINGS_MODULE: settings.settings

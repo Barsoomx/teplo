@@ -1,5 +1,5 @@
 from dataclasses import replace
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 
 import pytest
@@ -15,6 +15,7 @@ from apps.power.repositories.load_settings import LoadSettingsRepository
 
 pytestmark = pytest.mark.django_db
 
+CLAMPED_AT = datetime(2026, 11, 29, 19, 51, tzinfo=UTC)
 DEFAULT_CONFIG = LoadSettingsConfig(
     start_ceiling_amps=Decimal('20.0'),
     shed_amps=Decimal('24.0'),
@@ -39,7 +40,13 @@ def f_settings_estimating_l2() -> LoadSettings:
 
 @pytest.fixture
 def settings_estimating(request: pytest.FixtureRequest) -> None:
-    LoadSettingsFactory.create(estimated_phase=request.param, estimated_base_amps=Decimal('3.5'))
+    phase, until = request.param
+    LoadSettingsFactory.create(estimated_phase=phase, estimated_base_amps=Decimal('3.5'), estimated_until=until)
+
+
+@pytest.fixture
+def f_settings_whose_l2_estimate_ended() -> LoadSettings:
+    return LoadSettingsFactory.create(estimated_phase='l2', estimated_until=CLAMPED_AT)
 
 
 @pytest.fixture
@@ -100,13 +107,14 @@ def test_control_reads_the_stored_load_settings() -> None:
 @pytest.mark.parametrize(
     ('settings_estimating', 'expected'),
     [
-        ('l2', EstimateSettings(phase=LoadPhase.L2, base_amps=Decimal('3.5'))),
-        ('', EstimateSettings(phase=None, base_amps=Decimal('3.5'))),
+        (('l2', None), EstimateSettings(phase=LoadPhase.L2, base_amps=Decimal('3.5'))),
+        (('l2', CLAMPED_AT), EstimateSettings(phase=LoadPhase.L2, base_amps=Decimal('3.5'), until=CLAMPED_AT)),
+        (('', None), EstimateSettings(phase=None, base_amps=Decimal('3.5'))),
     ],
-    ids=['estimated_phase', 'no_estimated_phase'],
+    ids=['estimated_phase', 'estimated_phase_with_its_end', 'no_estimated_phase'],
     indirect=['settings_estimating'],
 )
-def test_control_reads_the_estimated_phase_and_its_base_current(expected: EstimateSettings) -> None:
+def test_control_reads_the_estimated_phase_its_base_current_and_its_end(expected: EstimateSettings) -> None:
     assert LoadSettingsRepository.control().estimate == expected
 
 
@@ -151,6 +159,25 @@ def test_config_record_reads_the_stored_settings_and_the_gate(f_live_settings: L
         config=DEFAULT_CONFIG,
         load_management_live=True,
     )
+
+
+def test_config_record_shows_the_estimated_phase_and_its_end(
+    f_settings_whose_l2_estimate_ended: LoadSettings,
+) -> None:
+    assert LoadSettingsRepository.config_record() == LoadSettingsRecord(
+        id=f_settings_whose_l2_estimate_ended.pk,
+        config=DEFAULT_CONFIG,
+        load_management_live=False,
+        estimated_phase=LoadPhase.L2,
+        estimated_until=CLAMPED_AT,
+    )
+
+
+def test_saved_config_leaves_the_end_of_the_estimate(f_settings_whose_l2_estimate_ended: LoadSettings) -> None:
+    LoadSettingsRepository.save_config(replace(DEFAULT_CONFIG, shed_amps=Decimal('25.0')), ('shed_amps',))
+
+    stored = LoadSettings.objects.get(pk=f_settings_whose_l2_estimate_ended.pk)
+    assert (stored.shed_amps, stored.estimated_phase, stored.estimated_until) == (Decimal('25.0'), 'l2', CLAMPED_AT)
 
 
 def test_saved_config_writes_the_named_fields_and_keeps_the_gate(f_live_settings: LoadSettings) -> None:

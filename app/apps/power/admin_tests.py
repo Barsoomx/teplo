@@ -1,3 +1,4 @@
+from collections.abc import Iterator
 from datetime import UTC, datetime
 
 import pytest
@@ -5,6 +6,7 @@ from django.contrib import admin
 from django.contrib.auth.models import User
 from django.http import HttpRequest
 from django.test import RequestFactory
+from django.utils import translation
 
 from apps.devices.admin import DeviceAdmin
 from apps.devices.models import Device
@@ -16,6 +18,27 @@ pytestmark = pytest.mark.django_db
 
 BOOT_ID = '5d1c2a7e-0b4f-4c8a-9e3d-6f2b1a0c9d8e'
 SHED_AT = datetime(2026, 11, 2, 18, 40, tzinfo=UTC)
+CLAMPED_AT = datetime(2026, 11, 29, 19, 51, tzinfo=UTC)
+LOAD_SETTINGS_POSTED = {
+    'start_ceiling_amps': '20.0',
+    'shed_amps': '24.0',
+    'shed_hold_seconds': '3',
+    'restore_amps': '18.0',
+    'restore_hold_seconds': '120',
+    'shed_interval_seconds': '1',
+    'restore_interval_seconds': '60',
+    'start_interval_seconds': '30',
+    'meter_lost_after_seconds': '60',
+    'default_load_amps': '6.0',
+    'estimated_phase': 'l2',
+    'estimated_until_0': '2026-11-29',
+    'estimated_until_1': '22:51',
+    'estimated_base_amps': '2.0',
+    'nominal_voltage': '230.0',
+}
+END_WITHOUT_ITS_PHASE = (
+    'У конца оценки должна быть её фаза: не очищайте оценённую фазу, минуты до конца по-прежнему считаются по оценке'
+)
 GUARD_FIELDS = {
     'learned_phase',
     'learned_amps',
@@ -74,6 +97,18 @@ def f_floor_handed_back() -> Load:
 @pytest.fixture
 def stored_load_settings() -> None:
     LoadSettingsFactory.create()
+
+
+@pytest.fixture
+def russian() -> Iterator[None]:
+    with translation.override('ru'):
+        yield
+
+
+@pytest.fixture
+def f_load_settings(request: pytest.FixtureRequest) -> LoadSettings:
+    phase, until = request.param
+    return LoadSettings(estimated_phase=phase, estimated_until=until)
 
 
 @pytest.fixture
@@ -137,16 +172,58 @@ def test_load_settings_admin_adds_the_settings_once_and_never_deletes_them(
     ) == (True, False)
 
 
-def test_load_settings_admin_lists_and_edits_the_estimated_phase_its_base_current_and_the_nominal_voltage(
+def test_load_settings_admin_lists_the_estimate_and_edits_its_phase_end_base_current_and_the_nominal_voltage(
     f_load_settings_admin: LoadSettingsAdmin,
     f_owner_request: HttpRequest,
 ) -> None:
-    form = f_load_settings_admin.get_form(f_owner_request, change=True)
+    fields = list(f_load_settings_admin.get_form(f_owner_request, change=True).base_fields)
 
     assert (
-        'estimated_phase' in f_load_settings_admin.list_display,
-        {'estimated_phase', 'estimated_base_amps', 'nominal_voltage'} <= set(form.base_fields),
-    ) == (True, True)
+        'estimate' in f_load_settings_admin.list_display,
+        {'estimated_phase', 'estimated_until', 'estimated_base_amps', 'nominal_voltage'} <= set(fields),
+        fields.index('estimated_until') - fields.index('estimated_phase'),
+    ) == (True, True, 1)
+
+
+@pytest.mark.usefixtures('russian')
+@pytest.mark.parametrize(
+    ('f_load_settings', 'shown'),
+    [
+        (('l2', CLAMPED_AT), 'L2: оценка до 29.11 22:51, дальше клещи'),
+        (('l2', None), 'L2: оценка по нагрузкам, клещей нет'),
+        (('', None), '—'),
+    ],
+    ids=['estimate_with_its_end', 'estimate_without_an_end', 'no_estimate'],
+    indirect=['f_load_settings'],
+)
+def test_load_settings_list_shows_the_estimated_phase_with_its_end_in_local_time(
+    f_load_settings_admin: LoadSettingsAdmin,
+    f_load_settings: LoadSettings,
+    shown: str,
+) -> None:
+    assert f_load_settings_admin.estimate(f_load_settings) == shown
+
+
+@pytest.mark.usefixtures('russian')
+@pytest.mark.parametrize(
+    ('posted', 'errors'),
+    [
+        ({}, {}),
+        ({'estimated_phase': '', 'estimated_until_0': '', 'estimated_until_1': ''}, {}),
+        ({'estimated_until_0': '', 'estimated_until_1': ''}, {}),
+        ({'estimated_phase': ''}, {'estimated_phase': [END_WITHOUT_ITS_PHASE]}),
+    ],
+    ids=['estimate_with_its_end', 'no_estimate', 'estimate_without_an_end', 'end_without_its_phase'],
+)
+def test_load_settings_page_refuses_the_end_of_an_estimate_without_its_phase(
+    f_load_settings_admin: LoadSettingsAdmin,
+    f_owner_request: HttpRequest,
+    posted: dict[str, str],
+    errors: dict[str, list[str]],
+) -> None:
+    form = f_load_settings_admin.get_form(f_owner_request)({**LOAD_SETTINGS_POSTED, **posted})
+
+    assert (form.is_valid(), form.errors) == (not errors, errors)
 
 
 @pytest.mark.usefixtures('stored_load_settings')

@@ -128,6 +128,16 @@ def f_state_estimating_l2(f_state_with_a_live_and_a_dry_run_shed: GuardState) ->
     return replace(
         f_state_with_a_live_and_a_dry_run_shed,
         loads=replace(loads, control=replace(loads.control, estimate=ESTIMATING_L2)),
+        phases=replace(f_state_with_a_live_and_a_dry_run_shed.phases, estimated=LoadPhase.L2),
+    )
+
+
+@pytest.fixture
+def f_state_whose_l2_estimate_ended(f_state_with_a_live_and_a_dry_run_shed: GuardState) -> GuardState:
+    loads = f_state_with_a_live_and_a_dry_run_shed.loads
+    return replace(
+        f_state_with_a_live_and_a_dry_run_shed,
+        loads=replace(loads, control=replace(loads.control, estimate=replace(ESTIMATING_L2, until=POLLED_AT))),
     )
 
 
@@ -366,6 +376,21 @@ def test_views_of_the_estimated_phase_take_off_only_the_dry_run_sheds(
     starting = start_view(f_state_estimating_l2, f_state_estimating_l2.shedding, live=live)
 
     assert (view.currents[LoadPhase.L2], starting.currents[LoadPhase.L2]) == (l2, l2)
+
+
+@pytest.mark.parametrize(
+    ('live', 'l2'),
+    [(True, Decimal('18.0')), (False, Decimal('12.0'))],
+    ids=['live_view_takes_the_live_shed_until_it_settles', 'dry_run_view_takes_every_shed'],
+)
+def test_views_of_a_phase_whose_estimate_ended_take_the_relief_of_a_clamped_phase(
+    f_state_whose_l2_estimate_ended: GuardState,
+    live: bool,
+    l2: Decimal,
+) -> None:
+    view = guard_view(f_state_whose_l2_estimate_ended, f_state_whose_l2_estimate_ended.shedding, live=live)
+
+    assert view.currents[LoadPhase.L2] == l2
 
 
 @pytest.mark.parametrize(

@@ -130,10 +130,11 @@ class WatchPhasesUseCase(BaseUseCase[WatchPhasesInputDTO, WatchPhasesOutputDTO])
         )
         readings, changes = self._readings(state, at)
         measured, read_at = self._currents(loads.meter)
-        estimate = self._estimate(state, readings, measured, at)
+        estimated = loads.control.estimate.phase_at(input_dto.now)
+        estimate = self._estimate(state, estimated, readings, measured, at)
         if estimate is not None:
             self._book.note_estimate(estimate)
-        phases, steps = self._watch(state, measured, estimate, read_at, at, input_dto.now)
+        phases, steps = self._watch(state, measured, estimate, estimated, read_at, at, input_dto.now)
         learning = follow_learning(state.learning, changes, phases.samples, at)
         learned = self._learned(loads, learning.learned, input_dto.now)
         statuses = load_statuses(learned, readings, state.shedding, live=True)
@@ -182,17 +183,17 @@ class WatchPhasesUseCase(BaseUseCase[WatchPhasesInputDTO, WatchPhasesOutputDTO])
     def _estimate(
         self,
         state: GuardState,
+        estimated: LoadPhase | None,
         readings: Mapping[str, SeenReading],
         measured: Mapping[LoadPhase, Decimal],
         at: float,
     ) -> PhaseEstimate | None:
-        control = state.loads.control
-        phase = control.estimate.phase
-        if phase is None or phase not in measured:
+        if estimated is None or estimated not in measured:
             return None
 
+        control = state.loads.control
         return estimate_phase(
-            phase,
+            estimated,
             base_amps=control.estimate.base_amps,
             records=state.loads.records,
             readings={
@@ -284,20 +285,21 @@ class WatchPhasesUseCase(BaseUseCase[WatchPhasesInputDTO, WatchPhasesOutputDTO])
         state: GuardState,
         measured: dict[LoadPhase, Decimal],
         estimate: PhaseEstimate | None,
+        estimated: LoadPhase | None,
         read_at: dict[LoadPhase, float],
         at: float,
         now: datetime,
     ) -> tuple[PhaseState, dict[LoadPhase, PhaseWatchStep]]:
         thresholds = state.loads.control.thresholds
-        estimated = None if estimate is None else estimate.phase
+        replaced = None if estimate is None else estimate.phase
         currents = measured if estimate is None else {**measured, estimate.phase: estimate.amps}
-        amps = phase_amps(currents, measured, read_at, state.shedding.sheds.values(), estimated=estimated)
+        amps = phase_amps(currents, measured, read_at, state.shedding.sheds.values(), estimated=replaced)
         steps = {
             phase: watch_phase(state.phases.watches[phase], amps.get(phase), at, thresholds)
             for phase in MEASURED_PHASES
         }
         for phase, step in steps.items():
-            self._note(phase, step, currents.get(phase), now, estimated=phase is estimated)
+            self._note(phase, step, currents.get(phase), now, estimated=phase is replaced)
         phases = PhaseState(
             meter=watch_meter(state.phases.meter, fresh=_fresh(measured), at=at),
             currents=currents,
@@ -307,6 +309,7 @@ class WatchPhasesUseCase(BaseUseCase[WatchPhasesInputDTO, WatchPhasesOutputDTO])
             last_currents={**state.phases.last_currents, **currents},
             last_read_at={**state.phases.last_read_at, **read_at},
             estimate=estimate,
+            estimated=estimated,
         )
         return phases, steps
 

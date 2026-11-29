@@ -10,3 +10,20 @@ msgstr ""
 
 msgid "The voltage the energy meter counts every minute of current at, as the clamps measure current only; the days it has rolled up are counted again with a new voltage"
 msgstr "Напряжение, при котором счёт электричества переводит ток каждой минуты в энергию: клещи меряют только ток; уже подсчитанные дни пересчитываются с новым напряжением"
+
+msgid "The moment a clamp started measuring the estimated phase, the first minute it reads: from then on load management and the energy count read the clamp, and the minutes before it keep the estimate, so leave the estimated phase set"
+msgstr "Момент, с которого оценённую фазу меряют клещи, — первая минута их показаний: с него управление нагрузкой и счёт электричества читают клещи, а минуты до него остаются по оценке, поэтому оценённую фазу не очищайте"
+
+msgid "Estimate"
+msgstr "Оценка"
+
+#, python-format
+msgid "%(phase)s: estimate until %(until)s, the clamp from then on"
+msgstr "%(phase)s: оценка до %(until)s, дальше клещи"
+
+#, python-format
+msgid "%(phase)s: estimated from its loads, no clamp"
+msgstr "%(phase)s: оценка по нагрузкам, клещей нет"
+
+msgid "The end of an estimate needs its phase: keep the estimated phase, as the minutes before the end still count by the estimate"
+msgstr "У конца оценки должна быть её фаза: не очищайте оценённую фазу, минуты до конца по-прежнему считаются по оценке"

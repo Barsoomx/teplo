@@ -1,3 +1,4 @@
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 
@@ -21,6 +22,7 @@ PLAN = PhasePlan(
     floors=(('thermostat-bathroom-1f', Decimal('6.0')),),
     voltage=Decimal('230.0'),
 )
+CLAMPED_PLAN = replace(PLAN, estimated_until=START)
 
 
 @pytest.fixture
@@ -65,6 +67,13 @@ def test_minute_samples_group_each_series_of_the_plan_under_the_minute_it_covers
             units={'heater-office': HeaterReading(on=False, setpoint=None, temperature=None)},
         ),
     }
+
+
+@pytest.mark.usefixtures('stored_samples')
+def test_minute_samples_read_the_clamp_of_the_estimated_phase_once_the_estimate_has_an_end() -> None:
+    samples = EnergySampleRepository.minute_samples(START, START + timedelta(minutes=1), CLAMPED_PLAN)
+
+    assert samples[START].phases == {'l1': Decimal('10.5'), 'l2': Decimal('0.4'), 'l3': Decimal('3.25')}
 
 
 @pytest.mark.usefixtures('stored_samples')

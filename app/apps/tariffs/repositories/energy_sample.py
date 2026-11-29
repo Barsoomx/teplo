@@ -24,7 +24,7 @@ class EnergySampleRepository:
     def minute_samples(start: datetime, end: datetime, plan: PhasePlan) -> dict[datetime, MinuteSample]:
         units = tuple(slug for slug, _amps in plan.units)
         floors = tuple(slug for slug, _amps in plan.floors)
-        phases = _series(PHASE_CURRENT_MEAN, plan.clamped, start, end)
+        phases = _series(PHASE_CURRENT_MEAN, plan.metered, start, end)
         plugs = _series(PLUG_CURRENT, plan.plugs, start, end)
         unit_readings = _heaters(
             _series(CLIMATE_UNIT_POWER, units, start, end),

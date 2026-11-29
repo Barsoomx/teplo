@@ -32,6 +32,7 @@ class LoadSettingsRepository:
             estimate=EstimateSettings(
                 phase=_estimated_phase(load_settings.estimated_phase),
                 base_amps=load_settings.estimated_base_amps,
+                until=load_settings.estimated_until,
             ),
         )
 
@@ -57,6 +58,8 @@ class LoadSettingsRepository:
                 default_load_amps=load_settings.default_load_amps,
             ),
             load_management_live=load_settings.load_management_live,
+            estimated_phase=_estimated_phase(load_settings.estimated_phase),
+            estimated_until=load_settings.estimated_until,
         )
 
     @staticmethod

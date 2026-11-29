@@ -917,6 +917,15 @@ def f_dry_run_house_estimating_l2_above_its_floors() -> House:
 
 
 @pytest.fixture
+def f_dry_run_house_whose_l2_estimate_ended() -> House:
+    return _house(
+        [BATHROOM, KITCHEN],
+        replace(DRY_RUN_CONTROL, estimate=replace(L2_ESTIMATE, base_amps=Decimal('22.0'), until=NOW)),
+        frozenset(),
+    )
+
+
+@pytest.fixture
 def f_guard_after_its_first_second() -> Guard:
     PlugLoadFactory.create(slug='boiler-1f', device__slug='plug-boiler-1f', priority=1, live=True)
     ZoneLoadFactory.create(
@@ -2731,6 +2740,39 @@ def test_overload_by_the_estimate_never_sheds_a_load_of_unknown_phase(
                 reason=ShedReason.OVERLOAD,
                 estimated=True,
                 occurred_at=_moment(4),
+            ),
+        ],
+    )
+
+
+def test_overload_of_a_phase_whose_estimate_ended_sheds_by_the_clamp_as_on_any_clamped_phase(
+    f_dry_run_house_whose_l2_estimate_ended: House,
+) -> None:
+    outputs = _seconds(f_dry_run_house_whose_l2_estimate_ended.guard, 10, '30.0')
+
+    assert (_shed_at(outputs, 1), f_dry_run_house_whose_l2_estimate_ended.events) == (
+        [(4, ('kitchen',)), (5, ('bathroom-1f',))],
+        [
+            _overload(4, '30.0'),
+            LoadShedDryRun(
+                load='kitchen',
+                name='Кухня',
+                kind=LoadKind.ZONE,
+                phase=LoadPhase.L2,
+                amps=Decimal('30.0'),
+                load_amps=Decimal('8.0'),
+                reason=ShedReason.OVERLOAD,
+                occurred_at=_moment(4),
+            ),
+            LoadShedDryRun(
+                load='bathroom-1f',
+                name='Санузел 1 этаж',
+                kind=LoadKind.ZONE,
+                phase=LoadPhase.L2,
+                amps=Decimal('30.0'),
+                load_amps=Decimal('6.0'),
+                reason=ShedReason.OVERLOAD,
+                occurred_at=_moment(5),
             ),
         ],
     )

@@ -5,6 +5,7 @@
       {% if load_settings.id %}{% url 'admin:power_loadsettings_change' load_settings.id as admin_url %}{% else %}{% url 'admin:power_loadsettings_changelist' as admin_url %}{% endif %}
       {% translate 'Load management' as label %}{% include 'panel/_gate.html' with live=load_settings.load_management_live url=admin_url %}
     </div>
+    {% if load_settings.estimated_phase %}<p class="settings-hint" id="load-settings-estimate">{% with phase=load_settings.estimated_phase|upper %}{% if load_settings.estimated_until %}{% blocktranslate with until=load_settings.estimated_until|date:'d.m H:i' %}{{ phase }}: estimate until {{ until }}, the clamp from then on{% endblocktranslate %}{% else %}{% blocktranslate %}{{ phase }}: estimated from its loads, no clamp{% endblocktranslate %}{% endif %}{% endwith %}</p>{% endif %}
     {% include 'panel/_form_errors.html' with form=load_settings_form %}
     <fieldset class="field-group">
       <legend class="field-group-title">{% translate 'Thresholds per phase' %}</legend>

@@ -1,6 +1,6 @@
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, field
-from datetime import datetime, timedelta, tzinfo
+from dataclasses import dataclass, field, replace
+from datetime import UTC, datetime, timedelta, tzinfo
 from decimal import ROUND_HALF_UP, Decimal
 from enum import StrEnum
 
@@ -26,6 +26,12 @@ class MinuteCover(StrEnum):
 
 
 @dataclass(frozen=True, kw_only=True)
+class Measurement:
+    clamped: tuple[str, ...]
+    estimated: str | None
+
+
+@dataclass(frozen=True, kw_only=True)
 class PhasePlan:
     clamped: tuple[str, ...]
     estimated: str | None
@@ -34,6 +40,39 @@ class PhasePlan:
     units: tuple[tuple[str, Decimal], ...]
     floors: tuple[tuple[str, Decimal], ...]
     voltage: Decimal
+    estimated_until: datetime | None = None
+
+    @property
+    def metered(self) -> tuple[str, ...]:
+        if self.estimated is None or self.estimated_until is None:
+            return self.clamped
+
+        return tuple(sorted((*self.clamped, self.estimated)))
+
+    def measurement_at(self, moment: datetime) -> Measurement:
+        if self.estimated is None or (self.estimated_until is not None and moment >= self.estimated_until):
+            return Measurement(clamped=self.metered, estimated=None)
+
+        return Measurement(clamped=self.clamped, estimated=self.estimated)
+
+    def key_between(self, start: datetime, end: datetime) -> str:
+        until = self.estimated_until
+        if self.estimated is None or until is None or end <= until:
+            return self.key
+
+        clamped = replace(
+            self,
+            clamped=self.metered,
+            estimated=None,
+            plugs=(),
+            units=(),
+            floors=(),
+            estimated_until=None,
+        ).key
+        if start >= until:
+            return clamped
+
+        return '>'.join((self.key, until.astimezone(UTC).isoformat(), clamped))
 
     @property
     def key(self) -> str:
@@ -133,25 +172,20 @@ def uncovered(start: datetime, end: datetime) -> EnergyTally:
     return EnergyTally(amount=NO_ENERGY, covered_minutes=0, span_minutes=_minutes(start, end))
 
 
-def minute_cover(sample: MinuteSample, plan: PhasePlan) -> MinuteCover:
-    present = sum(1 for phase in plan.clamped if phase in sample.phases)
-    if present == 0:
-        return MinuteCover.NONE
-
-    return MinuteCover.FULL if present == len(plan.clamped) else MinuteCover.PARTIAL
+def minute_cover(sample: MinuteSample, plan: PhasePlan, minute: datetime) -> MinuteCover:
+    return _cover(sample, plan.measurement_at(minute))
 
 
-def minute_amps(sample: MinuteSample, plan: PhasePlan) -> Decimal | None:
-    if minute_cover(sample, plan) is not MinuteCover.FULL:
+def minute_amps(sample: MinuteSample, plan: PhasePlan, minute: datetime) -> Decimal | None:
+    measurement = plan.measurement_at(minute)
+    if _cover(sample, measurement) is not MinuteCover.FULL:
         return None
 
-    return sum((sample.phases[phase] for phase in plan.clamped), ZERO) + estimated_amps(sample, plan)
+    clamped = sum((sample.phases[phase] for phase in measurement.clamped), ZERO)
+    return clamped if measurement.estimated is None else clamped + _estimated_amps(sample, plan)
 
 
-def estimated_amps(sample: MinuteSample, plan: PhasePlan) -> Decimal:
-    if plan.estimated is None:
-        return ZERO
-
+def _estimated_amps(sample: MinuteSample, plan: PhasePlan) -> Decimal:
     plugs = sum((sample.plugs.get(slug, ZERO) for slug in plan.plugs), ZERO)
     return plan.base_amps + plugs + _heating(sample.units, plan.units) + _heating(sample.floors, plan.floors)
 
@@ -173,10 +207,10 @@ def tally_energy(
         if not start <= minute < end:
             continue
 
-        cover = minute_cover(sample, plan)
+        cover = minute_cover(sample, plan, minute)
         if cover is MinuteCover.PARTIAL:
             partial += 1
-        amps = minute_amps(sample, plan)
+        amps = minute_amps(sample, plan, minute)
         if amps is None:
             continue
 
@@ -216,6 +250,14 @@ def rubles(value: Decimal) -> Decimal:
 
 def share(value: Decimal) -> Decimal:
     return value.quantize(SHARE_STEP, rounding=ROUND_HALF_UP)
+
+
+def _cover(sample: MinuteSample, measurement: Measurement) -> MinuteCover:
+    present = sum(1 for phase in measurement.clamped if phase in sample.phases)
+    if present == 0:
+        return MinuteCover.NONE
+
+    return MinuteCover.FULL if present == len(measurement.clamped) else MinuteCover.PARTIAL
 
 
 def _heating(readings: Mapping[str, HeaterReading], amps: Sequence[tuple[str, Decimal]]) -> Decimal:

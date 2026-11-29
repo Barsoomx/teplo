@@ -53,6 +53,7 @@ class PhaseState:
     last_currents: Mapping[LoadPhase, Decimal] = field(default_factory=dict)
     last_read_at: Mapping[LoadPhase, float] = field(default_factory=dict)
     estimate: PhaseEstimate | None = None
+    estimated: LoadPhase | None = None
 
     @property
     def silent_currents(self) -> dict[LoadPhase, Decimal]:
@@ -207,7 +208,7 @@ def guard_view(state: GuardState, shedding: ShedState, *, live: bool) -> GuardVi
             state.phases.currents,
             state.phases.read_at,
             (shed for shed in shedding.sheds.values() if in_view(shed, live=live)),
-            estimated=state.loads.control.estimate.phase,
+            estimated=state.phases.estimated,
         ),
         loads=load_statuses(state.loads, state.readings, shedding, live=live),
         overloaded=overloaded_phases(state.phases.watches, live=live),
@@ -217,7 +218,7 @@ def guard_view(state: GuardState, shedding: ShedState, *, live: bool) -> GuardVi
 
 def start_view(state: GuardState, shedding: ShedState, *, live: bool) -> GuardView:
     dry_run_sheds = tuple(shed for shed in shedding.sheds.values() if not shed.live and not live)
-    estimated = state.loads.control.estimate.phase
+    estimated = state.phases.estimated
     return GuardView(
         currents=relieved_currents(state.phases.currents, state.phases.read_at, dry_run_sheds, estimated=estimated),
         loads=load_statuses(state.loads, state.readings, shedding, live=live),

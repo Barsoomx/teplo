@@ -22,6 +22,7 @@ from apps.power.services.guard_load_gate import GuardLoadGate
 
 AT = 1000.0
 NOW = datetime(2026, 11, 2, 3, 30, tzinfo=UTC)
+ESTIMATING_L2 = EstimateSettings(phase=LoadPhase.L2, base_amps=Decimal('2.0'))
 THRESHOLDS = PhaseThresholds(
     start_ceiling=Decimal('20.0'),
     shed=Decimal('24.0'),
@@ -148,6 +149,7 @@ def _remember(
                 watches={phase: _watch(phase in overloaded, phase in calming) for phase in MEASURED_PHASES},
                 last_currents={} if last_l2 is None else {LoadPhase.L2: Decimal(last_l2)},
                 last_read_at={} if last_l2 is None else {LoadPhase.L2: AT - 90},
+                estimated=estimate.phase_at(NOW),
             ),
             readings={} if readings is None else readings,
             shedding=ShedState() if shedding is None else shedding,
@@ -222,12 +224,7 @@ def f_dry_run_gate_estimating(
     f_book: GuardBook,
     f_gate: GuardLoadGate,
 ) -> GuardLoadGate:
-    _remember(
-        f_book,
-        management_live=False,
-        l2='13.0',
-        estimate=EstimateSettings(phase=request.param, base_amps=Decimal('2.0')),
-    )
+    _remember(f_book, management_live=False, l2='13.0', estimate=request.param)
     return f_gate
 
 
@@ -526,8 +523,12 @@ def test_dry_run_start_that_waits_again_after_its_episode_ended_is_noted_again(f
 
 @pytest.mark.parametrize(
     ('f_dry_run_gate_estimating', 'estimated'),
-    [(LoadPhase.L2, True), (LoadPhase.L1, False)],
-    ids=['on_the_estimated_phase', 'beside_the_estimated_phase'],
+    [
+        (ESTIMATING_L2, True),
+        (replace(ESTIMATING_L2, phase=LoadPhase.L1), False),
+        (replace(ESTIMATING_L2, until=NOW), False),
+    ],
+    ids=['on_the_estimated_phase', 'beside_the_estimated_phase', 'after_the_estimate_ended'],
     indirect=['f_dry_run_gate_estimating'],
 )
 def test_dry_run_start_that_would_wait_says_whether_its_phase_is_estimated(

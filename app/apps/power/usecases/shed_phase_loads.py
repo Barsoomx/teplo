@@ -271,7 +271,7 @@ class ShedPhaseLoadsUseCase(BaseUseCase[ShedPhaseLoadsInputDTO, ShedPhaseLoadsOu
             load = choose_shed(
                 phase,
                 self._candidates(state, shedding, view, live=live),
-                unknown_phase=phase is not state.loads.control.estimate.phase,
+                unknown_phase=phase is not state.phases.estimated,
             )
             if load is None:
                 continue
@@ -679,7 +679,7 @@ def _overloaded(state: GuardState, phase: LoadPhase) -> bool:
 
 
 def _estimated(state: GuardState, shed: Shed) -> bool:
-    return shed.phase is state.loads.control.estimate.phase
+    return shed.phase is state.phases.estimated
 
 
 def _restore_cause(meter: MeterCondition, shed: Shed, view: GuardView) -> RestoreCause:

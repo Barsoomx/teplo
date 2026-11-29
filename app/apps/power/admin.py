@@ -1,9 +1,23 @@
+from typing import Any
+
+from django import forms
 from django.contrib import admin
 from django.http import HttpRequest
+from django.utils import timezone
+from django.utils.formats import date_format
+from django.utils.translation import gettext_lazy
 
 from apps.power.models import Load, LoadSettings, Outage
 
 SHED_IDENTITY_FIELDS = ('slug', 'kind', 'zone', 'device', 'heat_source')
+ESTIMATE_UNTIL = gettext_lazy('%(phase)s: estimate until %(until)s, the clamp from then on')
+ESTIMATE_WITHOUT_END = gettext_lazy('%(phase)s: estimated from its loads, no clamp')
+NO_ESTIMATE = '—'
+END_WITHOUT_ITS_PHASE = gettext_lazy(
+    'The end of an estimate needs its phase: keep the estimated phase, as the minutes before the end still count '
+    'by the estimate',
+)
+UNTIL_FORMAT = 'd.m H:i'
 
 
 @admin.register(Outage)
@@ -56,16 +70,42 @@ class LoadAdmin(admin.ModelAdmin):
         return not _shed_live(obj) and super().has_delete_permission(request, obj)
 
 
+class LoadSettingsAdminForm(forms.ModelForm):
+    class Meta:
+        model = LoadSettings
+        fields = '__all__'
+
+    def clean(self) -> dict[str, Any]:
+        super().clean()
+        data = self.cleaned_data
+        if data.get('estimated_until') is not None and not data.get('estimated_phase'):
+            self.add_error('estimated_phase', str(END_WITHOUT_ITS_PHASE))
+        return data
+
+
 @admin.register(LoadSettings)
 class LoadSettingsAdmin(admin.ModelAdmin):
+    form = LoadSettingsAdminForm
     list_display = (
         '__str__',
         'load_management_live',
         'start_ceiling_amps',
         'shed_amps',
         'restore_amps',
-        'estimated_phase',
+        'estimate',
     )
+
+    @admin.display(description=gettext_lazy('Estimate'))
+    def estimate(self, obj: LoadSettings) -> str:
+        if not obj.estimated_phase:
+            return NO_ESTIMATE
+
+        phase = obj.estimated_phase.upper()
+        if obj.estimated_until is None:
+            return str(ESTIMATE_WITHOUT_END) % {'phase': phase}
+
+        until = date_format(timezone.localtime(obj.estimated_until), UNTIL_FORMAT)
+        return str(ESTIMATE_UNTIL) % {'phase': phase, 'until': until}
 
     def has_add_permission(self, request: HttpRequest) -> bool:  # noqa: ARG002
         return not LoadSettings.objects.exists()

@@ -1,5 +1,6 @@
 from collections.abc import Iterator
 from dataclasses import replace
+from datetime import UTC, datetime
 from unittest import mock
 from unittest.mock import MagicMock
 
@@ -8,8 +9,11 @@ from django.test import Client
 
 from apps.climate.domain.heat_sources import HeatSourceKind, SourceGate
 from apps.panel.usecases.get_settings_page import GetSettingsPageInputDTO, GetSettingsPageOutputDTO
+from apps.power.domain.loads import LoadPhase
 
 pytestmark = pytest.mark.django_db
+
+CLAMPED_AT = datetime(2026, 11, 29, 19, 51, tzinfo=UTC)
 
 GATE_INPUTS = (
     'name="live_control"',
@@ -100,6 +104,18 @@ def m_occupancy_settings_use_case(
     )
     with mock.patch('apps.panel.views.settings_page.GetSettingsPageUseCase') as use_case:
         use_case.init.return_value.execute.return_value = replace(settings_page, rooms=(office, bedroom))
+        yield use_case
+
+
+@pytest.fixture
+def m_estimate_settings_use_case(
+    request: pytest.FixtureRequest,
+    settings_page: GetSettingsPageOutputDTO,
+) -> Iterator[MagicMock]:
+    phase, until = request.param
+    load_settings = replace(settings_page.load_settings, estimated_phase=phase, estimated_until=until)
+    with mock.patch('apps.panel.views.settings_page.GetSettingsPageUseCase') as use_case:
+        use_case.init.return_value.execute.return_value = replace(settings_page, load_settings=load_settings)
         yield use_case
 
 
@@ -379,3 +395,30 @@ def test_settings_page_says_which_floors_heat_through_the_t1_peak(
         content.count('Ждёт конца</span>'),
         m_exempt_zone_settings_use_case.init.call_count,
     ) == (1, 1, 1, 1, 1)
+
+
+@pytest.mark.parametrize(
+    ('m_estimate_settings_use_case', 'shown'),
+    [
+        ((LoadPhase.L2, CLAMPED_AT), 'L2: оценка до 29.11 22:51, дальше клещи'),
+        ((LoadPhase.L2, None), 'L2: оценка по нагрузкам, клещей нет'),
+        ((None, None), None),
+    ],
+    ids=['estimate_with_its_end', 'estimate_without_an_end', 'no_estimate'],
+    indirect=['m_estimate_settings_use_case'],
+)
+def test_settings_page_shows_the_estimated_phase_with_its_end_on_the_load_management_card(
+    f_russian_client: Client,
+    m_estimate_settings_use_case: MagicMock,
+    shown: str | None,
+) -> None:
+    response = f_russian_client.get('/settings/')
+
+    content = response.content.decode()
+    card_at = content.index('id="load-management-settings"')
+    card = content[card_at : content.index('</article>', card_at)]
+    hint_at = card.find('id="load-settings-estimate">')
+    assert (
+        None if hint_at < 0 else card[card.index('>', hint_at) + 1 : card.index('</p>', hint_at)],
+        m_estimate_settings_use_case.init.call_count,
+    ) == (shown, 1)
